@@ -10,7 +10,7 @@ Apple Podcasts (Mac) の購読番組リストを OPML 形式で書き出す。
 
 次のステップ:
   出力ファイルを iPhone に AirDrop または iCloud Drive で転送し、
-  PodMotto アプリの「OPML ファイルを選択」でインポートしてください。
+  Podmotto アプリの「OPML ファイルを選択」でインポートしてください。
 """
 
 import os
@@ -99,7 +99,7 @@ def main() -> None:
     print(f"\n✅ エクスポート完了: {OUTPUT_PATH}")
     print("\n次のステップ:")
     print("  1. このファイルを iPhone に AirDrop または iCloud Drive で転送")
-    print("  2. PodMotto を開き「Apple Podcasts からインポート」→「OPML ファイルを選択」")
+    print("  2. Podmotto を開き「Apple Podcasts からインポート」→「OPML ファイルを選択」")
 
 
 if __name__ == "__main__":
