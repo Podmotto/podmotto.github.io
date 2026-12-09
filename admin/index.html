@@ -91,6 +91,20 @@
         <div class="row"><input id="q" placeholder="例: island"><button id="searchBtn" class="fit">検索</button></div>
         <div id="results"></div>
 
+        <details style="margin-top:12px">
+          <summary class="hint" style="cursor:pointer">見つからないとき: 手で追加する</summary>
+          <label>音声ファイルの URL(https://…)*</label><input id="m_audio" placeholder="https://…mp3">
+          <div class="row">
+            <div><label>エピソードの題名</label><input id="m_title"></div>
+            <div><label>番組名</label><input id="m_podcast"></div>
+          </div>
+          <div class="row">
+            <div><label>言語(ja, en など)</label><input id="m_lang" placeholder="ja"></div>
+            <div><label>画像の URL</label><input id="m_image" placeholder="https://…"></div>
+          </div>
+          <p><button id="manualAdd">この内容で追加</button></p>
+        </details>
+
         <p style="margin-top:20px" class="row">
           <button id="save" class="primary fit">保存</button>
           <button id="cancel" class="fit">閉じる</button>
@@ -234,13 +248,25 @@ $("q").addEventListener("keydown", (e) => e.key === "Enter" && search());
 async function search() {
   const term = $("q").value.trim().replace(/[%,()]/g, " ");
   if (term.length < 2) return toast("2 文字以上で入力してください。", true);
-  const { data, error } = await db.from("episodes")
-    .select("title, audio_url, image_url, pub_date, duration_seconds, language, podcasts(title, language, image_url)")
+  const cols = "title, audio_url, image_url, pub_date, duration_seconds, language, podcasts(title, language, image_url)";
+  // 1) by episode title (stored original text, not the app's translated title)
+  const byTitle = db.from("episodes").select(cols)
     .ilike("title", `%${term}%`).not("audio_url", "is", null)
     .order("pub_date", { ascending: false }).limit(20);
-  if (error) return toast("検索できません: " + error.message, true);
+  // 2) by podcast name -> that show's latest episodes
+  const { data: pods, error: pErr } = await db.from("podcasts").select("id").ilike("title", `%${term}%`).limit(10);
+  if (pErr) return toast("検索できません: " + pErr.message, true);
+  const byShow = pods.length
+    ? db.from("episodes").select(cols).in("podcast_id", pods.map((x) => x.id))
+        .not("audio_url", "is", null).order("pub_date", { ascending: false }).limit(20)
+    : Promise.resolve({ data: [], error: null });
+  const [a, b] = await Promise.all([byTitle, byShow]);
+  if (a.error || b.error) return toast("検索できません: " + (a.error ?? b.error).message, true);
+  const seen = new Set();
+  const data = [...a.data, ...b.data].filter((e) => !seen.has(e.audio_url) && seen.add(e.audio_url)).slice(0, 30);
   const box = $("results"); box.replaceChildren();
-  if (!data.length) box.append(h("p", { class: "hint" }, "見つかりませんでした。"));
+  if (!data.length) box.append(h("p", { class: "hint" },
+    "見つかりませんでした。検索できるのは、データベースにある原題(翻訳前の題名)と番組名です。アプリで翻訳されて表示される題名では、見つかりません。下の「手で追加する」も使えます。"));
   for (const e of data) {
     const already = picked.some((p) => p.audio_url === e.audio_url);
     box.append(h("div", { class: "item" },
@@ -256,6 +282,21 @@ async function search() {
       } }, already ? "追加済み" : "追加")));
   }
 }
+
+$("manualAdd").onclick = () => {
+  const audio = $("m_audio").value.trim();
+  if (!safeUrl(audio)) return toast("音声ファイルの URL は、https:// で始めてください。", true);
+  const image = $("m_image").value.trim();
+  if (image && !safeUrl(image)) return toast("画像の URL は、https:// で始めてください。", true);
+  if (picked.some((p) => p.audio_url === audio)) return toast("すでに追加されています。", true);
+  picked.push({
+    audio_url: audio, title: $("m_title").value.trim() || null, image_url: image || null,
+    podcast_title: $("m_podcast").value.trim() || null, podcast_language: $("m_lang").value.trim() || null,
+    pub_date: null, duration_seconds: null, position: 0,
+  });
+  for (const id of ["m_audio", "m_title", "m_podcast", "m_lang", "m_image"]) $(id).value = "";
+  renderPicked(); toast("追加しました。");
+};
 
 $("save").onclick = async () => {
   const name = $("f_name").value.trim();
