@@ -96,37 +96,10 @@
 
         <h2 style="margin-top:20px">エピソード</h2>
         <div id="picked"></div>
-        <label>エピソードを探す(題名の一部)</label>
-        <div class="row"><input id="q" placeholder="例: island"><button id="searchBtn" class="fit">検索</button></div>
+        <label>エピソードを追加する</label>
+        <div class="row"><input id="q" placeholder="キーワード / Apple Podcasts の URL / RSS の URL / Podmotto のリンク / 音声ファイルの URL"><button id="searchBtn" class="fit primary">探す</button></div>
+        <p class="hint" style="margin:4px 0 0">キーワードは、DB の原題・番組名と、Apple Podcasts 全体から探します。URL のあとに空白とキーワードを足すと、その番組の中で絞り込めます(RSS・Apple の番組 URL)。</p>
         <div id="results"></div>
-
-        <details style="margin-top:12px">
-          <summary class="hint" style="cursor:pointer">古い回が見つからないとき: Apple Podcasts の URL / 番組の RSS から探す</summary>
-          <label>Apple Podcasts の URL(エピソードのリンクなら、その 1 話を取り込みます)</label>
-          <div class="row"><input id="appleUrl" placeholder="https://podcasts.apple.com/jp/podcast/…/id123456789?i=1000…"><button id="appleBtn" class="fit">URL から探す</button></div>
-          <label>または、番組名から</label>
-          <div class="row"><input id="rssShow" placeholder="例: Japan Distilled"><button id="rssShowBtn" class="fit">番組を探す</button></div>
-          <div id="rssShows"></div>
-          <div id="rssPick" hidden>
-            <p class="hint" style="margin:10px 0 4px">選択中の番組: <b id="rssPicked"></b></p>
-            <div class="row"><input id="rssQ" placeholder="題名のキーワード(空欄なら新しい順)"><button id="rssSearchBtn" class="fit">RSS から探す</button></div>
-          </div>
-          <div id="rssResults"></div>
-        </details>
-
-        <details style="margin-top:12px">
-          <summary class="hint" style="cursor:pointer">見つからないとき: 手で追加する</summary>
-          <label>音声ファイルの URL(https://…)*</label><input id="m_audio" placeholder="https://…mp3">
-          <div class="row">
-            <div><label>エピソードの題名</label><input id="m_title"></div>
-            <div><label>番組名</label><input id="m_podcast"></div>
-          </div>
-          <div class="row">
-            <div><label>言語(ja, en など)</label><input id="m_lang" placeholder="ja"></div>
-            <div><label>画像の URL</label><input id="m_image" placeholder="https://…"></div>
-          </div>
-          <p><button id="manualAdd">この内容で追加</button></p>
-        </details>
 
         <p style="margin-top:20px" class="row">
           <button id="save" class="primary fit">保存</button>
@@ -310,134 +283,134 @@ function renderPicked() {
 }
 function move(i, d) { [picked[i], picked[i + d]] = [picked[i + d], picked[i]]; renderPicked(); }
 
-$("searchBtn").onclick = search;
-$("q").addEventListener("keydown", (e) => e.key === "Enter" && search());
-async function search() {
-  const term = $("q").value.trim().replace(/[%,()]/g, " ");
-  if (term.length < 2) return toast("2 文字以上で入力してください。", true);
-  const cols = "title, audio_url, image_url, pub_date, duration_seconds, language, podcasts(title, language, image_url)";
-  // 1) by episode title (stored original text, not the app's translated title)
-  const byTitle = db.from("episodes").select(cols)
-    .ilike("title", `%${term}%`).not("audio_url", "is", null)
-    .order("pub_date", { ascending: false }).limit(20);
-  // 2) by podcast name -> that show's latest episodes
-  const { data: pods, error: pErr } = await db.from("podcasts").select("id").ilike("title", `%${term}%`).limit(10);
-  if (pErr) return toast("検索できません: " + pErr.message, true);
-  const byShow = pods.length
-    ? db.from("episodes").select(cols).in("podcast_id", pods.map((x) => x.id))
-        .not("audio_url", "is", null).order("pub_date", { ascending: false }).limit(20)
-    : Promise.resolve({ data: [], error: null });
-  const [a, b] = await Promise.all([byTitle, byShow]);
-  if (a.error || b.error) return toast("検索できません: " + (a.error ?? b.error).message, true);
-  const seen = new Set();
-  const data = [...a.data, ...b.data].filter((e) => !seen.has(e.audio_url) && seen.add(e.audio_url)).slice(0, 30);
+// ── One input: keyword / Apple link / RSS URL / Podmotto link / audio URL ──
+$("searchBtn").onclick = go;
+$("q").addEventListener("keydown", (e) => e.key === "Enter" && go());
+
+const AUDIO_EXT = /\.(mp3|m4a|aac|wav|ogg|opus|mp4)$/i;
+
+async function go() {
+  const raw = $("q").value.trim();
+  if (raw.length < 2) return toast("2 文字以上で入力してください。", true);
+  const [first, ...restParts] = raw.split(/\s+/);
+  const rest = restParts.join(" ").trim();
   const box = $("results"); box.replaceChildren();
-  if (!data.length) box.append(h("p", { class: "hint" },
-    "見つかりませんでした。検索できるのは、データベースにある原題(翻訳前の題名)と番組名です。アプリで翻訳されて表示される題名では、見つかりません。下の「手で追加する」も使えます。"));
-  for (const e of data) {
-    const already = picked.some((p) => p.audio_url === e.audio_url);
-    box.append(h("div", { class: "item" },
-      h("img", { src: safeUrl(e.image_url ?? e.podcasts?.image_url), alt: "" }),
-      h("div", { class: "t" }, h("b", {}, e.title), h("span", {}, `${e.podcasts?.title ?? ""} ・ ${e.language ?? e.podcasts?.language ?? ""} ・ ${e.pub_date ? new Date(e.pub_date).toLocaleDateString("ja-JP") : ""}`)),
-      h("button", { class: "fit", disabled: already ? "" : null, onclick: () => {
-        picked.push({
-          audio_url: e.audio_url, title: e.title, image_url: e.image_url ?? e.podcasts?.image_url ?? null,
-          podcast_title: e.podcasts?.title ?? null, podcast_language: e.language ?? e.podcasts?.language ?? null,
-          pub_date: e.pub_date, duration_seconds: e.duration_seconds, position: 0,
-        });
-        renderPicked(); search();
-      } }, already ? "追加済み" : "追加")));
-  }
-}
-
-
-// ── Search a show's whole RSS feed (admin-rss-search Edge Function) ──────
-let rssPodcast = null;   // {id, title, language, image_url}
-
-$("rssShowBtn").onclick = rssFindShows;
-$("rssShow").addEventListener("keydown", (e) => e.key === "Enter" && rssFindShows());
-async function rssFindShows() {
-  const term = $("rssShow").value.trim().replace(/[%,()]/g, " ");
-  if (term.length < 2) return toast("2 文字以上で入力してください。", true);
-  const { data, error } = await db.from("podcasts").select("id, title, language, image_url")
-    .ilike("title", `%${term}%`).not("rss_url", "is", null).limit(10);
-  if (error) return toast("検索できません: " + error.message, true);
-  const box = $("rssShows"); box.replaceChildren();
-  if (!data.length) box.append(h("p", { class: "hint" }, "番組が見つかりませんでした。"));
-  for (const p of data) {
-    box.append(h("div", { class: "item" },
-      h("img", { src: safeUrl(p.image_url), alt: "" }),
-      h("div", { class: "t" }, h("b", {}, p.title), h("span", {}, p.language ?? "")),
-      h("button", { class: "fit", onclick: () => {
-        rssPodcast = p; $("rssPicked").textContent = p.title; $("rssPick").hidden = false;
-        $("rssResults").replaceChildren(); $("rssQ").focus();
-      } }, "この番組にする")));
-  }
-}
-
-$("rssSearchBtn").onclick = rssSearch;
-$("rssQ").addEventListener("keydown", (e) => e.key === "Enter" && rssSearch());
-let lastRssBody = null;
-
-function rssSearch() {
-  if (!rssPodcast) return toast("先に番組を選んでください。", true);
-  return runRss({ podcast_id: rssPodcast.id, q: $("rssQ").value.trim() });
-}
-
-$("appleBtn").onclick = appleSearch;
-$("appleUrl").addEventListener("keydown", (e) => e.key === "Enter" && appleSearch());
-function appleSearch() {
-  const url = $("appleUrl").value.trim();
-  if (!/^https:\/\/podcasts\.apple\.com\//i.test(url)) return toast("https://podcasts.apple.com/ で始まる URL を入れてください。", true);
-  return runRss({ apple_url: url });
-}
-
-/** Call admin-rss-search and list the episodes it returns (shared by RSS and Apple-link search). */
-async function runRss(body) {
-  lastRssBody = body;
-  for (const id of ["rssSearchBtn", "appleBtn"]) $(id).disabled = true;
+  $("searchBtn").disabled = true;
   try {
-    const { data, error } = await db.functions.invoke("admin-rss-search", { body });
-    if (error) {
-      let detail = error.message;
-      try { detail = (await error.context.json()).error ?? detail; } catch { /* keep message */ }
-      throw new Error(detail);
+    if (/^podmotto:\/\//i.test(first)) return showPodmottoLink(first);
+    if (/^https?:\/\//i.test(first)) {
+      let u;
+      try { u = new URL(first); } catch { return toast("URL の形式が正しくありません。", true); }
+      if (u.protocol !== "https:") return toast("https:// で始まる URL を入れてください。", true);
+      if (u.hostname === "podcasts.apple.com") return await remote({ apple_url: first, q: rest }, "Apple Podcasts");
+      if (AUDIO_EXT.test(u.pathname)) return showAudioForm(first);
+      return await remote({ rss_url: first, q: rest }, "RSS");
     }
-    const box = $("rssResults"); box.replaceChildren();
-    box.append(h("p", { class: "hint" }, `全 ${data.total} 話のうち、${data.matched} 話が該当(新しい順に ${data.items.length} 話を表示)`));
-    for (const e of data.items) {
-      const already = picked.some((p) => p.audio_url === e.audio_url);
-      box.append(h("div", { class: "item" },
-        h("img", { src: safeUrl(e.image_url ?? data.podcast.image_url), alt: "" }),
-        h("div", { class: "t" }, h("b", {}, e.title), h("span", {}, `${data.podcast.title ?? ""} ・ ${e.pub_date ? new Date(e.pub_date).toLocaleDateString("ja-JP") : ""}`)),
-        h("button", { class: "fit", disabled: already ? "" : null, onclick: () => {
-          picked.push({
-            audio_url: e.audio_url, title: e.title, image_url: e.image_url ?? data.podcast.image_url ?? null,
-            podcast_title: data.podcast.title ?? null, podcast_language: data.podcast.language ?? null,
-            pub_date: e.pub_date, duration_seconds: e.duration_seconds, position: 0,
-          });
-          renderPicked(); runRss(lastRssBody);
-        } }, already ? "追加済み" : "追加")));
-    }
+    await keywordSearch(raw);
   } catch (e) {
     toast("検索できませんでした: " + (e.message ?? e), true);
-  } finally { for (const id of ["rssSearchBtn", "appleBtn"]) $(id).disabled = false; }
+  } finally { $("searchBtn").disabled = false; }
 }
 
-$("manualAdd").onclick = () => {
-  const audio = $("m_audio").value.trim();
-  if (!safeUrl(audio)) return toast("音声ファイルの URL は、https:// で始めてください。", true);
-  const image = $("m_image").value.trim();
-  if (image && !safeUrl(image)) return toast("画像の URL は、https:// で始めてください。", true);
-  if (picked.some((p) => p.audio_url === audio)) return toast("すでに追加されています。", true);
-  picked.push({
-    audio_url: audio, title: $("m_title").value.trim() || null, image_url: image || null,
-    podcast_title: $("m_podcast").value.trim() || null, podcast_language: $("m_lang").value.trim() || null,
-    pub_date: null, duration_seconds: null, position: 0,
-  });
-  for (const id of ["m_audio", "m_title", "m_podcast", "m_lang", "m_image"]) $(id).value = "";
-  renderPicked(); toast("追加しました。");
-};
+/** One result row with an 追加 button. `it` = {title, audio_url, image_url, podcast_title, podcast_language, pub_date, duration_seconds}. */
+function resultRow(it) {
+  const already = picked.some((p) => p.audio_url === it.audio_url);
+  const btn = h("button", { class: "fit", disabled: already ? "" : null }, already ? "追加済み" : "追加");
+  btn.onclick = () => {
+    picked.push({
+      audio_url: it.audio_url, title: it.title ?? null, image_url: it.image_url ?? null,
+      podcast_title: it.podcast_title ?? null, podcast_language: it.podcast_language ?? null,
+      pub_date: it.pub_date ?? null, duration_seconds: it.duration_seconds ?? null, position: 0,
+    });
+    renderPicked(); btn.disabled = true; btn.textContent = "追加済み";
+  };
+  const meta = [it.podcast_title, it.podcast_language, it.pub_date ? new Date(it.pub_date).toLocaleDateString("ja-JP") : ""].filter(Boolean).join(" ・ ");
+  return h("div", { class: "item" },
+    h("img", { src: safeUrl(it.image_url), alt: "" }),
+    h("div", { class: "t" }, h("b", {}, it.title ?? "(題名なし)"), h("span", {}, meta)),
+    btn);
+}
+
+function section(title, rows, emptyText) {
+  const box = $("results");
+  box.append(h("p", { class: "hint", style: "margin:14px 0 2px;font-weight:600" }, title));
+  if (!rows.length) box.append(h("p", { class: "hint" }, emptyText));
+  rows.forEach((r) => box.append(r));
+}
+
+// podmotto://play?audio=…&title=…&podcast=…&image=… — everything is in the link.
+function showPodmottoLink(link) {
+  let u;
+  try { u = new URL(link); } catch { return toast("Podmotto のリンクの形式が正しくありません。", true); }
+  const audio = u.searchParams.get("audio") ?? "";
+  if (!safeUrl(audio)) return toast("このリンクには、音声の URL(https)が入っていません。", true);
+  section("Podmotto のリンク", [resultRow({
+    audio_url: audio, title: u.searchParams.get("title") || null, podcast_title: u.searchParams.get("podcast") || null,
+    image_url: safeUrl(u.searchParams.get("image") ?? "") || null,
+  })], "");
+}
+
+// A bare audio file URL: the title can't be read from it, so ask.
+function showAudioForm(url) {
+  const t = h("input", { placeholder: "エピソードの題名" });
+  const pod = h("input", { placeholder: "番組名" });
+  const lang = h("input", { placeholder: "言語(ja, en など)" });
+  const btn = h("button", { class: "primary" }, "追加");
+  btn.onclick = () => {
+    if (!t.value.trim()) return toast("題名を入れてください。", true);
+    if (picked.some((p) => p.audio_url === url)) return toast("すでに追加されています。", true);
+    picked.push({ audio_url: url, title: t.value.trim(), image_url: null, podcast_title: pod.value.trim() || null,
+      podcast_language: lang.value.trim() || null, pub_date: null, duration_seconds: null, position: 0 });
+    renderPicked(); btn.disabled = true; btn.textContent = "追加済み";
+  };
+  $("results").append(h("p", { class: "hint", style: "margin:14px 0 2px;font-weight:600" }, "音声ファイルの URL"),
+    h("p", { class: "hint" }, url), h("label", {}, "題名 *"), t, h("div", { class: "row" }, h("div", {}, h("label", {}, "番組名"), pod), h("div", {}, h("label", {}, "言語"), lang)), h("p", {}, btn));
+}
+
+/** Call admin-rss-search and list what it returns. */
+async function callFn(body) {
+  const { data, error } = await db.functions.invoke("admin-rss-search", { body });
+  if (error) {
+    let detail = error.message;
+    try { detail = (await error.context.json()).error ?? detail; } catch { /* keep message */ }
+    throw new Error(detail);
+  }
+  return data;
+}
+
+async function remote(body, label) {
+  const data = await callFn(body);
+  const rows = data.items.map((e) => resultRow({
+    ...e, podcast_title: e.podcast_title ?? data.podcast.title, podcast_language: data.podcast.language,
+    image_url: e.image_url ?? data.podcast.image_url,
+  }));
+  section(`${label}: ${data.podcast.title ?? ""}(全 ${data.total} 話のうち ${data.matched} 話が該当、新しい順に ${rows.length} 話)`, rows, "該当するエピソードがありません。");
+}
+
+async function keywordSearch(raw) {
+  const term = raw.replace(/[%,()]/g, " ").trim();
+  const cols = "title, audio_url, image_url, pub_date, duration_seconds, language, podcasts(title, language, image_url)";
+  const byTitle = db.from("episodes").select(cols).ilike("title", `%${term}%`).not("audio_url", "is", null)
+    .order("pub_date", { ascending: false }).limit(15);
+  const showsQ = db.from("podcasts").select("id").ilike("title", `%${term}%`).limit(10);
+  const apple = callFn({ apple_search: raw }).catch((e) => ({ error: e.message ?? String(e) }));
+  const [a, shows] = await Promise.all([byTitle, showsQ]);
+  if (a.error) throw a.error;
+  let b = { data: [] };
+  if (shows.data?.length) {
+    b = await db.from("episodes").select(cols).in("podcast_id", shows.data.map((x) => x.id))
+      .not("audio_url", "is", null).order("pub_date", { ascending: false }).limit(15);
+  }
+  const seen = new Set();
+  const dbRows = [...a.data, ...(b.data ?? [])].filter((e) => !seen.has(e.audio_url) && seen.add(e.audio_url)).slice(0, 25)
+    .map((e) => resultRow({ title: e.title, audio_url: e.audio_url, image_url: e.image_url ?? e.podcasts?.image_url,
+      podcast_title: e.podcasts?.title, podcast_language: e.language ?? e.podcasts?.language, pub_date: e.pub_date, duration_seconds: e.duration_seconds }));
+  section("データベース(原題・番組名)", dbRows, "データベースには、該当がありません。");
+
+  const ap = await apple;
+  if (ap.error) section("Apple Podcasts(世界中のエピソード)", [], "Apple の検索に失敗しました: " + ap.error);
+  else section("Apple Podcasts(世界中のエピソード)", ap.items.filter((e) => !seen.has(e.audio_url)).map((e) => resultRow(e)), "Apple Podcasts にも、該当がありません。");
+}
 
 $("save").onclick = async () => {
   const name = $("f_name").value.trim();
