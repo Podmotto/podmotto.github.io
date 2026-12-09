@@ -101,8 +101,10 @@
         <div id="results"></div>
 
         <details style="margin-top:12px">
-          <summary class="hint" style="cursor:pointer">古い回が見つからないとき: 番組の RSS から探す</summary>
-          <label>番組名</label>
+          <summary class="hint" style="cursor:pointer">古い回が見つからないとき: Apple Podcasts の URL / 番組の RSS から探す</summary>
+          <label>Apple Podcasts の URL(エピソードのリンクなら、その 1 話を取り込みます)</label>
+          <div class="row"><input id="appleUrl" placeholder="https://podcasts.apple.com/jp/podcast/…/id123456789?i=1000…"><button id="appleBtn" class="fit">URL から探す</button></div>
+          <label>または、番組名から</label>
           <div class="row"><input id="rssShow" placeholder="例: Japan Distilled"><button id="rssShowBtn" class="fit">番組を探す</button></div>
           <div id="rssShows"></div>
           <div id="rssPick" hidden>
@@ -375,20 +377,34 @@ async function rssFindShows() {
 
 $("rssSearchBtn").onclick = rssSearch;
 $("rssQ").addEventListener("keydown", (e) => e.key === "Enter" && rssSearch());
-async function rssSearch() {
+let lastRssBody = null;
+
+function rssSearch() {
   if (!rssPodcast) return toast("先に番組を選んでください。", true);
-  $("rssSearchBtn").disabled = true;
+  return runRss({ podcast_id: rssPodcast.id, q: $("rssQ").value.trim() });
+}
+
+$("appleBtn").onclick = appleSearch;
+$("appleUrl").addEventListener("keydown", (e) => e.key === "Enter" && appleSearch());
+function appleSearch() {
+  const url = $("appleUrl").value.trim();
+  if (!/^https:\/\/podcasts\.apple\.com\//i.test(url)) return toast("https://podcasts.apple.com/ で始まる URL を入れてください。", true);
+  return runRss({ apple_url: url });
+}
+
+/** Call admin-rss-search and list the episodes it returns (shared by RSS and Apple-link search). */
+async function runRss(body) {
+  lastRssBody = body;
+  for (const id of ["rssSearchBtn", "appleBtn"]) $(id).disabled = true;
   try {
-    const { data, error } = await db.functions.invoke("admin-rss-search", {
-      body: { podcast_id: rssPodcast.id, q: $("rssQ").value.trim() },
-    });
+    const { data, error } = await db.functions.invoke("admin-rss-search", { body });
     if (error) {
       let detail = error.message;
       try { detail = (await error.context.json()).error ?? detail; } catch { /* keep message */ }
       throw new Error(detail);
     }
     const box = $("rssResults"); box.replaceChildren();
-    box.append(h("p", { class: "hint" }, `RSS の全 ${data.total} 話のうち、${data.matched} 話が該当(新しい順に ${data.items.length} 話を表示)`));
+    box.append(h("p", { class: "hint" }, `全 ${data.total} 話のうち、${data.matched} 話が該当(新しい順に ${data.items.length} 話を表示)`));
     for (const e of data.items) {
       const already = picked.some((p) => p.audio_url === e.audio_url);
       box.append(h("div", { class: "item" },
@@ -400,12 +416,12 @@ async function rssSearch() {
             podcast_title: data.podcast.title ?? null, podcast_language: data.podcast.language ?? null,
             pub_date: e.pub_date, duration_seconds: e.duration_seconds, position: 0,
           });
-          renderPicked(); rssSearch();
+          renderPicked(); runRss(lastRssBody);
         } }, already ? "追加済み" : "追加")));
     }
   } catch (e) {
-    toast("RSS を検索できませんでした: " + (e.message ?? e), true);
-  } finally { $("rssSearchBtn").disabled = false; }
+    toast("検索できませんでした: " + (e.message ?? e), true);
+  } finally { for (const id of ["rssSearchBtn", "appleBtn"]) $(id).disabled = false; }
 }
 
 $("manualAdd").onclick = () => {
