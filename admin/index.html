@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://esm.sh; style-src 'unsafe-inline'; img-src https: data:; connect-src https://plwdwolhqrezoackpeuo.supabase.co; base-uri 'none'; form-action 'none'">
+<title>Podmotto Admin</title>
+<style>
+  :root{--ink:#30323a;--mute:#6b6f7a;--line:#e3e5ea;--green:#2d6a4f;--bg:#fafafa;--bad:#b3261e}
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif;color:var(--ink);background:var(--bg)}
+  header{display:flex;align-items:center;gap:16px;padding:12px 20px;background:#fff;border-bottom:1px solid var(--line)}
+  header h1{font-size:17px;margin:0;flex:1}
+  main{max-width:920px;margin:0 auto;padding:20px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+  h2{font-size:16px;margin:0 0 12px}
+  label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
+  input,textarea,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff}
+  textarea{min-height:90px;resize:vertical}
+  input[type=checkbox]{width:auto}
+  button{font:inherit;padding:7px 14px;border-radius:8px;border:1px solid var(--line);background:#fff;cursor:pointer}
+  button.primary{background:var(--green);border-color:var(--green);color:#fff}
+  button.danger{color:var(--bad);border-color:var(--bad)}
+  button:disabled{opacity:.5;cursor:default}
+  .row{display:flex;gap:10px;align-items:center}
+  .row > *{flex:1}
+  .row > .fit{flex:0 0 auto}
+  .tabs{display:flex;gap:6px;margin-bottom:16px}
+  .tabs button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .item{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+  .item:first-child{border-top:0}
+  .item img{width:44px;height:44px;border-radius:6px;object-fit:cover;background:#eee;flex:0 0 auto}
+  .item .t{flex:1;min-width:0}
+  .item .t b,.item .t span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .item .t span{font-size:12px;color:var(--mute)}
+  .badge{font-size:11px;padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:var(--mute)}
+  .badge.on{border-color:var(--green);color:var(--green)}
+  #msg{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:10px;display:none;max-width:90%}
+  #msg.err{background:var(--bad)}
+  .hint{font-size:12px;color:var(--mute)}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>Podmotto Admin</h1>
+  <span id="who" class="hint"></span>
+  <button id="logout" hidden>ログアウト</button>
+</header>
+<main>
+  <section id="login" class="card" hidden>
+    <h2>ログイン</h2>
+    <label>メールアドレス</label><input id="email" type="email" autocomplete="username">
+    <label>パスワード</label><input id="password" type="password" autocomplete="current-password">
+    <p><button id="loginBtn" class="primary">ログイン</button></p>
+    <p class="hint">管理者として登録されたアカウントだけが、編集できます。</p>
+  </section>
+
+  <section id="app" hidden>
+    <div class="tabs">
+      <button data-tab="curator" class="on">Guest Curator</button>
+      <button data-tab="settings">設定</button>
+    </div>
+
+    <!-- Guest Curator -->
+    <div id="tab-curator">
+      <div id="list" class="card">
+        <div class="row"><h2 style="flex:1;margin:0">号の一覧</h2><button id="newIssue" class="primary fit">新しい号</button></div>
+        <div id="issues"></div>
+      </div>
+
+      <div id="editor" class="card" hidden>
+        <h2 id="editorTitle">号の編集</h2>
+        <div class="row">
+          <div><label>キュレーター名 *</label><input id="f_name"></div>
+          <div><label>アバター画像の URL</label><input id="f_avatar" placeholder="https://…"></div>
+        </div>
+        <label>紹介文(bio)</label><textarea id="f_bio"></textarea>
+        <label>テーマのタイトル</label><input id="f_title">
+        <label>テーマの説明</label><textarea id="f_note"></textarea>
+        <div class="row">
+          <div><label>公開日時</label><input id="f_published" type="datetime-local"></div>
+          <div><label>並び順(大きいほど上)</label><input id="f_sort" type="number" value="0"></div>
+          <div class="fit"><label>公開</label><input id="f_active" type="checkbox" checked></div>
+        </div>
+
+        <h2 style="margin-top:20px">エピソード</h2>
+        <div id="picked"></div>
+        <label>エピソードを探す(題名の一部)</label>
+        <div class="row"><input id="q" placeholder="例: island"><button id="searchBtn" class="fit">検索</button></div>
+        <div id="results"></div>
+
+        <p style="margin-top:20px" class="row">
+          <button id="save" class="primary fit">保存</button>
+          <button id="cancel" class="fit">閉じる</button>
+          <span></span>
+          <button id="delete" class="danger fit" hidden>この号を削除</button>
+        </p>
+      </div>
+    </div>
+
+    <!-- Settings -->
+    <div id="tab-settings" hidden>
+      <div class="card">
+        <h2>Today's Curiosity の除外ワード</h2>
+        <p class="hint">1 行に 1 語。話題の名前、またはエピソードの題名に含まれるテーマは、自動生成から外れます(小文字で比較)。</p>
+        <textarea id="blocklist" placeholder="war&#10;shooting"></textarea>
+        <p><button id="saveBlocklist" class="primary">保存</button></p>
+      </div>
+    </div>
+  </section>
+</main>
+<div id="msg"></div>
+
+<script type="module">
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+
+const SUPABASE_URL = "https://plwdwolhqrezoackpeuo.supabase.co";
+// Publishable (anon) key — safe to ship. Every write is gated by RLS + is_admin().
+const ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBsd2R3b2xocXJlem9hY2twZXVvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE0MzU2OTMsImV4cCI6MjA5NzAxMTY5M30.yMq8zblV4i3g_6V_foreXcB8K0I0_zIReNxjjQCG0eQ";
+const db = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: true } });
+
+const $ = (id) => document.getElementById(id);
+/** Build DOM without innerHTML so DB text can never become markup. */
+function h(tag, props = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null) el.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) el.append(kid instanceof Node ? kid : document.createTextNode(kid ?? ""));
+  return el;
+}
+let msgTimer;
+function toast(text, isErr = false) {
+  const m = $("msg"); m.textContent = text; m.className = isErr ? "err" : ""; m.style.display = "block";
+  clearTimeout(msgTimer); msgTimer = setTimeout(() => (m.style.display = "none"), isErr ? 6000 : 2500);
+}
+const safeUrl = (u) => (typeof u === "string" && /^https:\/\//i.test(u) ? u : "");
+const pad = (n) => String(n).padStart(2, "0");
+function toLocalInput(iso) {
+  const d = iso ? new Date(iso) : new Date();
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+// ── Auth ────────────────────────────────────────────────────────────────
+async function boot() {
+  const { data: { session } } = await db.auth.getSession();
+  if (!session) return showLogin();
+  const { data: ok, error } = await db.rpc("is_admin");
+  if (error || ok !== true) {
+    await db.auth.signOut();
+    showLogin();
+    toast("このアカウントは、管理者として登録されていません。", true);
+    return;
+  }
+  $("who").textContent = session.user.email;
+  $("login").hidden = true; $("app").hidden = false; $("logout").hidden = false;
+  await Promise.all([loadIssues(), loadBlocklist()]);
+}
+function showLogin() { $("login").hidden = false; $("app").hidden = true; $("logout").hidden = true; $("who").textContent = ""; }
+
+$("loginBtn").onclick = async () => {
+  const { error } = await db.auth.signInWithPassword({ email: $("email").value.trim(), password: $("password").value });
+  if (error) return toast("ログインできませんでした: " + error.message, true);
+  $("password").value = "";
+  boot();
+};
+$("logout").onclick = async () => { await db.auth.signOut(); showLogin(); };
+
+document.querySelectorAll(".tabs button").forEach((b) => (b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
+  $("tab-curator").hidden = b.dataset.tab !== "curator";
+  $("tab-settings").hidden = b.dataset.tab !== "settings";
+}));
+
+// ── Guest Curator: list ─────────────────────────────────────────────────
+async function loadIssues() {
+  const { data, error } = await db.from("curator_features").select("*")
+    .order("published_at", { ascending: false }).limit(100);
+  if (error) return toast("一覧を読み込めません: " + error.message, true);
+  const box = $("issues"); box.replaceChildren();
+  if (!data.length) box.append(h("p", { class: "hint" }, "まだ号がありません。"));
+  for (const f of data) {
+    box.append(h("div", { class: "item" },
+      h("img", { src: safeUrl(f.avatar_url), alt: "" }),
+      h("div", { class: "t" }, h("b", {}, f.curator_name), h("span", {}, `${f.theme_title ?? ""} ・ ${new Date(f.published_at).toLocaleDateString("ja-JP")}`)),
+      h("span", { class: "badge" + (f.is_active ? " on" : "") }, f.is_active ? "公開中" : "非公開"),
+      h("button", { class: "fit", onclick: () => openEditor(f) }, "編集")));
+  }
+}
+
+// ── Guest Curator: editor ───────────────────────────────────────────────
+let editing = null;      // the curator_features row, or null for a new issue
+let picked = [];         // episodes in order (denormalized, as stored)
+
+$("newIssue").onclick = () => openEditor(null);
+$("cancel").onclick = () => ($("editor").hidden = true);
+
+async function openEditor(f) {
+  editing = f; picked = [];
+  $("editorTitle").textContent = f ? "号の編集" : "新しい号";
+  $("f_name").value = f?.curator_name ?? ""; $("f_avatar").value = f?.avatar_url ?? "";
+  $("f_bio").value = f?.bio ?? ""; $("f_title").value = f?.theme_title ?? ""; $("f_note").value = f?.theme_note ?? "";
+  $("f_published").value = toLocalInput(f?.published_at); $("f_sort").value = f?.sort_order ?? 0;
+  $("f_active").checked = f ? f.is_active : true;
+  $("delete").hidden = !f; $("results").replaceChildren(); $("q").value = "";
+  $("editor").hidden = false; $("editor").scrollIntoView({ behavior: "smooth" });
+  if (f) {
+    const { data, error } = await db.from("curator_feature_episodes").select("*").eq("feature_id", f.id).order("position");
+    if (error) return toast("エピソードを読み込めません: " + error.message, true);
+    picked = data.map(({ id, feature_id, ...rest }) => rest);
+  }
+  renderPicked();
+}
+
+function renderPicked() {
+  const box = $("picked"); box.replaceChildren();
+  if (!picked.length) box.append(h("p", { class: "hint" }, "エピソードが選ばれていません。下で探して、追加してください。"));
+  picked.forEach((e, i) => box.append(h("div", { class: "item" },
+    h("span", { class: "hint fit" }, String(i + 1)),
+    h("img", { src: safeUrl(e.image_url), alt: "" }),
+    h("div", { class: "t" }, h("b", {}, e.title ?? "(題名なし)"), h("span", {}, `${e.podcast_title ?? ""} ・ ${e.podcast_language ?? ""}`)),
+    h("button", { class: "fit", disabled: i === 0 ? "" : null, onclick: () => move(i, -1) }, "↑"),
+    h("button", { class: "fit", disabled: i === picked.length - 1 ? "" : null, onclick: () => move(i, 1) }, "↓"),
+    h("button", { class: "fit danger", onclick: () => { picked.splice(i, 1); renderPicked(); } }, "外す"))));
+}
+function move(i, d) { [picked[i], picked[i + d]] = [picked[i + d], picked[i]]; renderPicked(); }
+
+$("searchBtn").onclick = search;
+$("q").addEventListener("keydown", (e) => e.key === "Enter" && search());
+async function search() {
+  const term = $("q").value.trim().replace(/[%,()]/g, " ");
+  if (term.length < 2) return toast("2 文字以上で入力してください。", true);
+  const { data, error } = await db.from("episodes")
+    .select("title, audio_url, image_url, pub_date, duration_seconds, language, podcasts(title, language, image_url)")
+    .ilike("title", `%${term}%`).not("audio_url", "is", null)
+    .order("pub_date", { ascending: false }).limit(20);
+  if (error) return toast("検索できません: " + error.message, true);
+  const box = $("results"); box.replaceChildren();
+  if (!data.length) box.append(h("p", { class: "hint" }, "見つかりませんでした。"));
+  for (const e of data) {
+    const already = picked.some((p) => p.audio_url === e.audio_url);
+    box.append(h("div", { class: "item" },
+      h("img", { src: safeUrl(e.image_url ?? e.podcasts?.image_url), alt: "" }),
+      h("div", { class: "t" }, h("b", {}, e.title), h("span", {}, `${e.podcasts?.title ?? ""} ・ ${e.language ?? e.podcasts?.language ?? ""} ・ ${e.pub_date ? new Date(e.pub_date).toLocaleDateString("ja-JP") : ""}`)),
+      h("button", { class: "fit", disabled: already ? "" : null, onclick: () => {
+        picked.push({
+          audio_url: e.audio_url, title: e.title, image_url: e.image_url ?? e.podcasts?.image_url ?? null,
+          podcast_title: e.podcasts?.title ?? null, podcast_language: e.language ?? e.podcasts?.language ?? null,
+          pub_date: e.pub_date, duration_seconds: e.duration_seconds, position: 0,
+        });
+        renderPicked(); search();
+      } }, already ? "追加済み" : "追加")));
+  }
+}
+
+$("save").onclick = async () => {
+  const name = $("f_name").value.trim();
+  if (!name) return toast("キュレーター名は必須です。", true);
+  const avatar = $("f_avatar").value.trim();
+  if (avatar && !safeUrl(avatar)) return toast("アバターの URL は https:// で始めてください。", true);
+  $("save").disabled = true;
+  try {
+    const row = {
+      curator_name: name, avatar_url: avatar || null, bio: $("f_bio").value.trim() || null,
+      theme_title: $("f_title").value.trim() || null, theme_note: $("f_note").value.trim() || null,
+      published_at: new Date($("f_published").value).toISOString(),
+      sort_order: parseInt($("f_sort").value, 10) || 0, is_active: $("f_active").checked,
+    };
+    let id = editing?.id;
+    if (id) {
+      const { error } = await db.from("curator_features").update(row).eq("id", id);
+      if (error) throw error;
+    } else {
+      const { data, error } = await db.from("curator_features").insert(row).select("id").single();
+      if (error) throw error;
+      id = data.id;
+    }
+    // Insert the new episode rows first, then remove the old ones, so a failure
+    // part-way never leaves the issue without episodes.
+    const { data: old, error: oldErr } = await db.from("curator_feature_episodes").select("id").eq("feature_id", id);
+    if (oldErr) throw oldErr;
+    if (picked.length) {
+      const { error } = await db.from("curator_feature_episodes")
+        .insert(picked.map((e, i) => ({ ...e, feature_id: id, position: i })));
+      if (error) throw error;
+    }
+    if (old.length) {
+      const { error } = await db.from("curator_feature_episodes").delete().in("id", old.map((r) => r.id));
+      if (error) throw error;
+    }
+    toast("保存しました。");
+    $("editor").hidden = true;
+    await loadIssues();
+  } catch (e) {
+    toast("保存できませんでした: " + (e.message ?? e), true);
+  } finally { $("save").disabled = false; }
+};
+
+$("delete").onclick = async () => {
+  if (!editing || !confirm(`「${editing.curator_name}」の号を削除します。元に戻せません。よろしいですか?`)) return;
+  const { error } = await db.from("curator_features").delete().eq("id", editing.id);
+  if (error) return toast("削除できませんでした: " + error.message, true);
+  toast("削除しました。"); $("editor").hidden = true; loadIssues();
+};
+
+// ── Settings ────────────────────────────────────────────────────────────
+async function loadBlocklist() {
+  const { data } = await db.from("app_config").select("value").eq("key", "curiosity_blocklist").maybeSingle();
+  $("blocklist").value = Array.isArray(data?.value) ? data.value.join("\n") : "";
+}
+$("saveBlocklist").onclick = async () => {
+  const words = [...new Set($("blocklist").value.split("\n").map((s) => s.trim().toLowerCase()).filter(Boolean))];
+  const { error } = await db.rpc("admin_set_config", { p_key: "curiosity_blocklist", p_value: words });
+  if (error) return toast("保存できませんでした: " + error.message, true);
+  toast(`保存しました(${words.length} 語)。`); loadBlocklist();
+};
+
+boot();
+</script>
+</body>
+</html>
