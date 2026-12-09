@@ -29,10 +29,10 @@ h1,h2,h3,h4,.brand{font-family:var(--sans);}
 
 /* ---- Nav (static, left-aligned, minimal — reference: lovefromarchive) ---- */
 nav{position:static; background:var(--bg); border-bottom:1px solid var(--line);}
-.nav{display:flex; align-items:baseline; gap:32px; height:auto; padding:26px 0 24px;}
-.brand{font-weight:500; font-size:21px; letter-spacing:0;}
-.nav-right{display:flex; align-items:baseline; gap:26px; margin-left:auto;}
-.nav-links{display:flex; gap:26px;}
+.nav{display:flex; align-items:center; gap:32px; height:auto; padding:26px 0 24px;}
+.brand{font-weight:500; font-size:21px; letter-spacing:0; line-height:1.2;}
+.nav-right{display:flex; align-items:center; gap:26px; margin-left:auto;}
+.nav-links{display:flex; align-items:center; gap:26px;}
 .nav-links a{font-size:15px; color:var(--muted);}
 .nav-links a:hover{color:var(--ink);}
 /* Nav CTA is a plain text link to keep the bar minimal */
@@ -172,6 +172,6 @@ a:focus-visible,summary:focus-visible,button:focus-visible{outline:2px solid var
 @media(prefers-reduced-motion:reduce){ html{scroll-behavior:auto;} *{transition:none !important;} }
 @media print{ nav,.cta-row,.ph{display:none;} body{color:#000;} a{text-decoration:underline;} }
 
-.nav-links .lang{border:1px solid var(--line); border-radius:999px; padding:4px 12px; font-size:13px;}
+.nav-links .lang{border:1px solid var(--line); border-radius:999px; padding:4px 12px; font-size:13px; line-height:1.4;}
 
 .phones.duo{gap:16px;} .phones.duo img{max-width:240px;} .phones.duo img:nth-child(2){margin-top:36px;}
