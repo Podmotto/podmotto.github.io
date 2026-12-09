@@ -101,6 +101,18 @@
         <div id="results"></div>
 
         <details style="margin-top:12px">
+          <summary class="hint" style="cursor:pointer">古い回が見つからないとき: 番組の RSS から探す</summary>
+          <label>番組名</label>
+          <div class="row"><input id="rssShow" placeholder="例: Japan Distilled"><button id="rssShowBtn" class="fit">番組を探す</button></div>
+          <div id="rssShows"></div>
+          <div id="rssPick" hidden>
+            <p class="hint" style="margin:10px 0 4px">選択中の番組: <b id="rssPicked"></b></p>
+            <div class="row"><input id="rssQ" placeholder="題名のキーワード(空欄なら新しい順)"><button id="rssSearchBtn" class="fit">RSS から探す</button></div>
+          </div>
+          <div id="rssResults"></div>
+        </details>
+
+        <details style="margin-top:12px">
           <summary class="hint" style="cursor:pointer">見つからないとき: 手で追加する</summary>
           <label>音声ファイルの URL(https://…)*</label><input id="m_audio" placeholder="https://…mp3">
           <div class="row">
@@ -334,6 +346,66 @@ async function search() {
         renderPicked(); search();
       } }, already ? "追加済み" : "追加")));
   }
+}
+
+
+// ── Search a show's whole RSS feed (admin-rss-search Edge Function) ──────
+let rssPodcast = null;   // {id, title, language, image_url}
+
+$("rssShowBtn").onclick = rssFindShows;
+$("rssShow").addEventListener("keydown", (e) => e.key === "Enter" && rssFindShows());
+async function rssFindShows() {
+  const term = $("rssShow").value.trim().replace(/[%,()]/g, " ");
+  if (term.length < 2) return toast("2 文字以上で入力してください。", true);
+  const { data, error } = await db.from("podcasts").select("id, title, language, image_url")
+    .ilike("title", `%${term}%`).not("rss_url", "is", null).limit(10);
+  if (error) return toast("検索できません: " + error.message, true);
+  const box = $("rssShows"); box.replaceChildren();
+  if (!data.length) box.append(h("p", { class: "hint" }, "番組が見つかりませんでした。"));
+  for (const p of data) {
+    box.append(h("div", { class: "item" },
+      h("img", { src: safeUrl(p.image_url), alt: "" }),
+      h("div", { class: "t" }, h("b", {}, p.title), h("span", {}, p.language ?? "")),
+      h("button", { class: "fit", onclick: () => {
+        rssPodcast = p; $("rssPicked").textContent = p.title; $("rssPick").hidden = false;
+        $("rssResults").replaceChildren(); $("rssQ").focus();
+      } }, "この番組にする")));
+  }
+}
+
+$("rssSearchBtn").onclick = rssSearch;
+$("rssQ").addEventListener("keydown", (e) => e.key === "Enter" && rssSearch());
+async function rssSearch() {
+  if (!rssPodcast) return toast("先に番組を選んでください。", true);
+  $("rssSearchBtn").disabled = true;
+  try {
+    const { data, error } = await db.functions.invoke("admin-rss-search", {
+      body: { podcast_id: rssPodcast.id, q: $("rssQ").value.trim() },
+    });
+    if (error) {
+      let detail = error.message;
+      try { detail = (await error.context.json()).error ?? detail; } catch { /* keep message */ }
+      throw new Error(detail);
+    }
+    const box = $("rssResults"); box.replaceChildren();
+    box.append(h("p", { class: "hint" }, `RSS の全 ${data.total} 話のうち、${data.matched} 話が該当(新しい順に ${data.items.length} 話を表示)`));
+    for (const e of data.items) {
+      const already = picked.some((p) => p.audio_url === e.audio_url);
+      box.append(h("div", { class: "item" },
+        h("img", { src: safeUrl(e.image_url ?? data.podcast.image_url), alt: "" }),
+        h("div", { class: "t" }, h("b", {}, e.title), h("span", {}, `${data.podcast.title ?? ""} ・ ${e.pub_date ? new Date(e.pub_date).toLocaleDateString("ja-JP") : ""}`)),
+        h("button", { class: "fit", disabled: already ? "" : null, onclick: () => {
+          picked.push({
+            audio_url: e.audio_url, title: e.title, image_url: e.image_url ?? data.podcast.image_url ?? null,
+            podcast_title: data.podcast.title ?? null, podcast_language: data.podcast.language ?? null,
+            pub_date: e.pub_date, duration_seconds: e.duration_seconds, position: 0,
+          });
+          renderPicked(); rssSearch();
+        } }, already ? "追加済み" : "追加")));
+    }
+  } catch (e) {
+    toast("RSS を検索できませんでした: " + (e.message ?? e), true);
+  } finally { $("rssSearchBtn").disabled = false; }
 }
 
 $("manualAdd").onclick = () => {
