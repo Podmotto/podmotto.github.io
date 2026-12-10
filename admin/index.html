@@ -59,12 +59,27 @@
 
   <section id="app" hidden>
     <div class="tabs">
-      <button data-tab="curator" class="on">Guest Curator</button>
+      <button data-tab="curiosity" class="on">今日の好奇心(承認)</button>
+      <button data-tab="curator">Guest Curator</button>
       <button data-tab="settings">設定</button>
     </div>
 
+    <!-- Today's Curiosity review -->
+    <div id="tab-curiosity">
+      <div class="card">
+        <div class="row"><h2 style="flex:1;margin:0">いま公開中</h2><button id="reloadCur" class="fit">更新</button></div>
+        <div id="curNotice" class="hint" style="margin:8px 0"></div>
+        <div id="curLive"></div>
+      </div>
+      <div class="card">
+        <h2>承認待ちの候補(毎晩 06:00 UTC に作成)</h2>
+        <p class="hint">問いを確認・修正して、使うものを 1 つ「承認して公開」してください。承認すると、いまの公開中の話題と入れ替わります。承認しない日は、いまの話題が、そのまま続きます。ほかの候補は、翌晩に作り直されます。</p>
+        <div id="curPending"></div>
+      </div>
+    </div>
+
     <!-- Guest Curator -->
-    <div id="tab-curator">
+    <div id="tab-curator" hidden>
       <div id="list" class="card">
         <div class="row"><h2 style="flex:1;margin:0">号の一覧</h2><button id="newIssue" class="primary fit">新しい号</button></div>
         <div id="issues"></div>
@@ -174,7 +189,7 @@ async function boot() {
   }
   $("who").textContent = session.user.email;
   $("login").hidden = true; $("app").hidden = false; $("logout").hidden = false;
-  await Promise.all([loadIssues(), loadBlocklist(), loadGeneric()]);
+  await Promise.all([loadIssues(), loadBlocklist(), loadGeneric(), loadCuriosity()]);
 }
 function showLogin() { $("login").hidden = false; $("app").hidden = true; $("logout").hidden = true; $("who").textContent = ""; }
 
@@ -188,9 +203,96 @@ $("logout").onclick = async () => { await db.auth.signOut(); showLogin(); };
 
 document.querySelectorAll(".tabs button").forEach((b) => (b.onclick = () => {
   document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
-  $("tab-curator").hidden = b.dataset.tab !== "curator";
-  $("tab-settings").hidden = b.dataset.tab !== "settings";
+  for (const t of ["curiosity", "curator", "settings"]) $("tab-" + t).hidden = b.dataset.tab !== t;
 }));
+
+
+// ── Today's Curiosity: review & approve ────────────────────────────────
+const QLANGS = [["ja", "日本語"], ["en", "English"], ["fr", "Français"], ["de", "Deutsch"], ["es", "Español"], ["zh", "中文"], ["ko", "한국어"]];
+
+$("reloadCur").onclick = () => loadCuriosity();
+
+async function loadCuriosity() {
+  const sel = "id, slot, source, question_ja, question_en, questions, generated_at, reviewed_at, reviewed_by, languages, trend_score, keyword, " +
+    "world_voices_theme_episodes(rank, episodes(title, language, pub_date, podcasts(title)))";
+  const { data, error } = await db.from("world_voices_theme_pool").select(sel).in("source", ["auto", "auto_pending"]).order("slot");
+  if (error) return toast("読み込めません: " + error.message, true);
+  const live = data.find((r) => r.source === "auto");
+  const pending = data.filter((r) => r.source === "auto_pending");
+
+  // Manual per-date rows override the auto theme in the app.
+  const today = new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10); // rough 5AM rollover (UTC-based)
+  const { data: manual } = await db.from("world_voices_curation").select("publish_date, question_ja").gte("publish_date", today).order("publish_date").limit(30);
+  const n = $("curNotice"); n.replaceChildren();
+  if (manual?.length) {
+    n.append("手動の行が優先されます(自動の話題は、その日は出ません): " + manual.map((m) => m.publish_date.slice(5)).join(", "));
+  } else n.append("今後の日付に、手動の行は、ありません(自動の話題が出ます)。");
+
+  const liveBox = $("curLive"); liveBox.replaceChildren();
+  if (live) liveBox.append(themeCard(live, "live")); else liveBox.append(h("p", { class: "hint" }, "公開中の自動生成の話題は、ありません。"));
+
+  const pBox = $("curPending"); pBox.replaceChildren();
+  if (!pending.length) pBox.append(h("p", { class: "hint" }, "承認待ちの候補は、ありません。"));
+  pending.forEach((r) => pBox.append(themeCard(r, "pending")));
+}
+
+function themeCard(r, kind) {
+  const inputs = {};
+  const q = { ja: r.question_ja, en: r.question_en, ...(r.questions || {}) };
+  const fields = QLANGS.map(([code, label]) => {
+    const inp = h("input", { value: q[code] ?? "" }); inputs[code] = inp;
+    return h("div", {}, h("label", {}, label + (code === "ja" || code === "en" ? " *" : "")), inp);
+  });
+  const eps = [...(r.world_voices_theme_episodes || [])].sort((a, b) => a.rank - b.rank).map((x) => x.episodes).filter(Boolean);
+  const epList = h("div", {}, ...eps.map((e) => h("div", { class: "item" },
+    h("span", { class: "badge fit" }, e.language ?? "?"),
+    h("div", { class: "t" }, h("b", {}, e.title), h("span", {}, `${e.podcasts?.title ?? ""} ・ ${e.pub_date ? new Date(e.pub_date).toLocaleDateString("ja-JP") : ""}`)))));
+
+  const collect = () => {
+    const o = {};
+    for (const [code] of QLANGS) { const v = inputs[code].value.trim(); if (v) o[code] = v; }
+    return o;
+  };
+  const save = async (quiet) => {
+    const o = collect();
+    if (!o.ja || !o.en) { toast("日本語と英語の問いは必須です。", true); return false; }
+    const { error } = await db.rpc("admin_update_theme_questions", { p_id: r.id, p_questions: o });
+    if (error) { toast("保存できませんでした: " + error.message, true); return false; }
+    if (!quiet) toast("保存しました。");
+    return true;
+  };
+
+  const meta = kind === "live"
+    ? `公開中 ・ 承認: ${r.reviewed_at ? new Date(r.reviewed_at).toLocaleString("ja-JP") + (r.reviewed_by ? "(" + r.reviewed_by + ")" : "") : "(承認の記録なし: 承認機能の前に作られた話題)"}`
+    : `候補 ・ 勢い ${r.trend_score?.toFixed?.(1) ?? "-"} ・ 言語 ${(r.languages || []).join(", ")} ・ 作成 ${r.generated_at ? new Date(r.generated_at).toLocaleString("ja-JP") : ""}`;
+
+  const btns = [];
+  const saveBtn = h("button", { class: "fit" }, "問いを保存"); saveBtn.onclick = () => save(false); btns.push(saveBtn);
+  if (kind === "pending") {
+    const ok = h("button", { class: "primary fit" }, "承認して公開");
+    ok.onclick = async () => {
+      if (!confirm("この話題を公開します。いまの公開中の話題と入れ替わります。よろしいですか?")) return;
+      ok.disabled = true;
+      if (!(await save(true))) { ok.disabled = false; return; }
+      const { error } = await db.rpc("admin_approve_theme", { p_id: r.id });
+      if (error) { ok.disabled = false; return toast("承認できませんでした: " + error.message, true); }
+      toast("公開しました。"); loadCuriosity();
+    };
+    const no = h("button", { class: "danger fit" }, "却下");
+    no.onclick = async () => {
+      if (!confirm("この候補を却下します(14 日間、同じ話題は出ません)。よろしいですか?")) return;
+      const { error } = await db.rpc("admin_reject_theme", { p_id: r.id });
+      if (error) return toast("却下できませんでした: " + error.message, true);
+      toast("却下しました。"); loadCuriosity();
+    };
+    btns.push(ok, no);
+  }
+  return h("div", { style: "border:1px solid var(--line);border-radius:10px;padding:12px;margin:12px 0" },
+    h("p", { class: "hint", style: "margin:0 0 6px" }, meta),
+    h("p", { style: "margin:0 0 6px" }, h("b", {}, r.keyword ?? "")),
+    ...fields, h("label", {}, "参照するエピソード(" + eps.length + " 件)"), epList,
+    h("p", { class: "row", style: "margin-top:12px" }, ...btns, h("span", {})));
+}
 
 // ── Guest Curator: list ─────────────────────────────────────────────────
 async function loadIssues() {
