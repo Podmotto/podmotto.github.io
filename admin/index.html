@@ -67,13 +67,14 @@
     <!-- Today's Curiosity review -->
     <div id="tab-curiosity">
       <div class="card">
-        <div class="row"><h2 style="flex:1;margin:0">いま公開中</h2><button id="reloadCur" class="fit">更新</button></div>
-        <div id="curNotice" class="hint" style="margin:8px 0"></div>
-        <div id="curLive"></div>
+        <div class="row"><h2 style="flex:1;margin:0">公開カレンダー(今日から 14 日)</h2><button id="reloadCur" class="fit">更新</button></div>
+        <p class="hint" style="margin:6px 0 0">日付は、日本時間の朝 5 時で切り替わります。予約のない日は、直前に公開した話題が続きます。手動の行(日付ごと)がある日は、そちらが優先されます。</p>
+        <div id="curCalendar"></div>
+        <div id="curFallback"></div>
       </div>
       <div class="card">
         <h2>承認待ちの候補(毎晩 06:00 UTC に作成)</h2>
-        <p class="hint">問いを確認・修正して、使うものを 1 つ「承認して公開」してください。承認すると、いまの公開中の話題と入れ替わります。承認しない日は、いまの話題が、そのまま続きます。ほかの候補は、翌晩に作り直されます。</p>
+        <p class="hint">問いを確認・修正し、<b>公開する日</b>を選んで「この日に承認」を押してください。その日にすでに予約があるときは、入れ替わります(当日の朝に、新しい話題で差し替えることもできます)。ほかの候補は、翌晩に作り直されます。</p>
         <div id="curPending"></div>
       </div>
     </div>
@@ -212,24 +213,56 @@ const QLANGS = [["ja", "日本語"], ["en", "English"], ["fr", "Français"], ["d
 
 $("reloadCur").onclick = () => loadCuriosity();
 
+let edToday = null;   // editorial date (JST, 5 AM rollover), from the DB
+
+const addDays = (iso, n) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const fmtDay = (iso) => { const d = new Date(iso + "T00:00:00Z"); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${"日月火水木金土"[d.getUTCDay()]})`; };
+
 async function loadCuriosity() {
-  const sel = "id, slot, source, question_ja, question_en, questions, generated_at, reviewed_at, reviewed_by, languages, trend_score, keyword, " +
+  const t = await db.rpc("editorial_today");
+  if (t.error) return toast("日付を取得できません: " + t.error.message, true);
+  edToday = t.data;
+
+  const sel = "id, slot, source, scheduled_for, question_ja, question_en, questions, generated_at, reviewed_at, reviewed_by, languages, trend_score, keyword, " +
     "world_voices_theme_episodes(rank, episodes(title, language, pub_date, podcasts(title)))";
   const { data, error } = await db.from("world_voices_theme_pool").select(sel).in("source", ["auto", "auto_pending"]).order("slot");
   if (error) return toast("読み込めません: " + error.message, true);
-  const live = data.find((r) => r.source === "auto");
+  const scheduled = data.filter((r) => r.source === "auto" && r.scheduled_for);
+  const fallback = data.find((r) => r.source === "auto" && !r.scheduled_for);
   const pending = data.filter((r) => r.source === "auto_pending");
 
-  // Manual per-date rows override the auto theme in the app.
-  const today = new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10); // rough 5AM rollover (UTC-based)
-  const { data: manual } = await db.from("world_voices_curation").select("publish_date, question_ja").gte("publish_date", today).order("publish_date").limit(30);
-  const n = $("curNotice"); n.replaceChildren();
-  if (manual?.length) {
-    n.append("手動の行が優先されます(自動の話題は、その日は出ません): " + manual.map((m) => m.publish_date.slice(5)).join(", "));
-  } else n.append("今後の日付に、手動の行は、ありません(自動の話題が出ます)。");
+  const end = addDays(edToday, 13);
+  const { data: manual } = await db.from("world_voices_curation").select("publish_date, question_ja").gte("publish_date", edToday).lte("publish_date", end);
+  const manualBy = Object.fromEntries((manual || []).map((m) => [m.publish_date, m.question_ja]));
+  const schedBy = Object.fromEntries(scheduled.map((r) => [r.scheduled_for, r]));
+  window.__taken = new Set([...Object.keys(manualBy), ...Object.keys(schedBy)]);
 
-  const liveBox = $("curLive"); liveBox.replaceChildren();
-  if (live) liveBox.append(themeCard(live, "live")); else liveBox.append(h("p", { class: "hint" }, "公開中の自動生成の話題は、ありません。"));
+  // 14-day calendar; remember what each day will actually show
+  const cal = $("curCalendar"); cal.replaceChildren();
+  let carry = scheduled.filter((r) => r.scheduled_for <= edToday).sort((a, b) => a.scheduled_for < b.scheduled_for ? 1 : -1)[0] ?? fallback;
+  for (let i = 0; i < 14; i++) {
+    const d = addDays(edToday, i);
+    if (schedBy[d]) carry = schedBy[d];
+    const manualQ = manualBy[d];
+    const own = schedBy[d];
+    const row = h("div", { class: "item", style: i === 0 ? "background:#f6faf7" : "" },
+      h("span", { class: "fit", style: "width:64px;font-weight:600" }, fmtDay(d) + (i === 0 ? " 今日" : "")),
+      h("div", { class: "t" },
+        h("b", {}, manualQ ? "手動: " + manualQ : (carry?.question_ja ?? "(なし: アプリの予備テーマ)")),
+        h("span", {}, manualQ ? (own ? "※ 予約済みの自動の話題があっても、手動が優先されます" : "手動の行(世界の好奇心の日付別設定)")
+                              : own ? "予約済み" + (own.reviewed_by ? ` ・ 承認: ${own.reviewed_by}` : "")
+                                    : "前の話題が続く")));
+    if (own && !manualQ) { /* detailed card below */ }
+    cal.append(row);
+  }
+
+  const detail = $("curFallback"); detail.replaceChildren();
+  if (scheduled.length) detail.append(h("h2", { style: "margin:18px 0 0;font-size:14px" }, "予約済みの話題(編集・解除)"));
+  scheduled.sort((a, b) => a.scheduled_for < b.scheduled_for ? -1 : 1).forEach((r) => detail.append(themeCard(r, "scheduled")));
+  if (fallback) {
+    detail.append(h("h2", { style: "margin:18px 0 0;font-size:14px" }, "日付なしの予備(予約のない日に使われる、最後の話題)"));
+    detail.append(themeCard(fallback, "fallback"));
+  }
 
   const pBox = $("curPending"); pBox.replaceChildren();
   if (!pending.length) pBox.append(h("p", { class: "hint" }, "承認待ちの候補は、ありません。"));
@@ -262,21 +295,28 @@ function themeCard(r, kind) {
     return true;
   };
 
-  const meta = kind === "live"
-    ? `公開中 ・ 承認: ${r.reviewed_at ? new Date(r.reviewed_at).toLocaleString("ja-JP") + (r.reviewed_by ? "(" + r.reviewed_by + ")" : "") : "(承認の記録なし: 承認機能の前に作られた話題)"}`
-    : `候補 ・ 勢い ${r.trend_score?.toFixed?.(1) ?? "-"} ・ 言語 ${(r.languages || []).join(", ")} ・ 作成 ${r.generated_at ? new Date(r.generated_at).toLocaleString("ja-JP") : ""}`;
+  const meta = kind === "pending"
+    ? `候補 ・ 勢い ${r.trend_score?.toFixed?.(1) ?? "-"} ・ 言語 ${(r.languages || []).join(", ")} ・ 作成 ${r.generated_at ? new Date(r.generated_at).toLocaleString("ja-JP") : ""}`
+    : `${kind === "scheduled" ? "公開日 " + fmtDay(r.scheduled_for) : "日付なし"} ・ 承認: ${r.reviewed_at ? new Date(r.reviewed_at).toLocaleString("ja-JP") + (r.reviewed_by ? "(" + r.reviewed_by + ")" : "") : "(承認の記録なし)"}`;
 
   const btns = [];
   const saveBtn = h("button", { class: "fit" }, "問いを保存"); saveBtn.onclick = () => save(false); btns.push(saveBtn);
+
   if (kind === "pending") {
-    const ok = h("button", { class: "primary fit" }, "承認して公開");
+    // default date: first day from today with nothing scheduled and no manual row
+    let d = edToday; while (window.__taken?.has(d)) d = addDays(d, 1);
+    const dateInp = h("input", { type: "date", value: d, min: edToday, style: "width:auto" });
+    const ok = h("button", { class: "primary fit" }, "この日に承認");
     ok.onclick = async () => {
-      if (!confirm("この話題を公開します。いまの公開中の話題と入れ替わります。よろしいですか?")) return;
+      const day = dateInp.value;
+      if (!day || day < edToday) return toast("今日以降の日付を選んでください。", true);
+      const replacing = window.__taken?.has(day) ? "\n(その日には、すでに予約または手動の行があります。自動の予約は、入れ替わります。手動の行は、そのまま優先されます)" : "";
+      if (!confirm(`${fmtDay(day)} に公開します。${replacing}\nよろしいですか?`)) return;
       ok.disabled = true;
       if (!(await save(true))) { ok.disabled = false; return; }
-      const { error } = await db.rpc("admin_approve_theme", { p_id: r.id });
+      const { error } = await db.rpc("admin_approve_theme", { p_id: r.id, p_date: day });
       if (error) { ok.disabled = false; return toast("承認できませんでした: " + error.message, true); }
-      toast("公開しました。"); loadCuriosity();
+      toast(`${fmtDay(day)} に公開します。`); loadCuriosity();
     };
     const no = h("button", { class: "danger fit" }, "却下");
     no.onclick = async () => {
@@ -285,13 +325,23 @@ function themeCard(r, kind) {
       if (error) return toast("却下できませんでした: " + error.message, true);
       toast("却下しました。"); loadCuriosity();
     };
-    btns.push(ok, no);
+    btns.push(h("span", { class: "hint fit" }, "公開日"), dateInp, ok, no);
+  }
+  if (kind === "scheduled") {
+    const un = h("button", { class: "danger fit" }, "予約を解除");
+    un.onclick = async () => {
+      if (!confirm(`${fmtDay(r.scheduled_for)} の予約を解除します(その日は、前の話題が続きます)。よろしいですか?`)) return;
+      const { error } = await db.rpc("admin_unschedule_theme", { p_id: r.id });
+      if (error) return toast("解除できませんでした: " + error.message, true);
+      toast("解除しました。"); loadCuriosity();
+    };
+    btns.push(un);
   }
   return h("div", { style: "border:1px solid var(--line);border-radius:10px;padding:12px;margin:12px 0" },
     h("p", { class: "hint", style: "margin:0 0 6px" }, meta),
     h("p", { style: "margin:0 0 6px" }, h("b", {}, r.keyword ?? "")),
     ...fields, h("label", {}, "参照するエピソード(" + eps.length + " 件)"), epList,
-    h("p", { class: "row", style: "margin-top:12px" }, ...btns, h("span", {})));
+    h("p", { class: "row", style: "margin-top:12px;flex-wrap:wrap" }, ...btns, h("span", {})));
 }
 
 // ── Guest Curator: list ─────────────────────────────────────────────────
