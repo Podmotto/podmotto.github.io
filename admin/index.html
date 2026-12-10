@@ -118,6 +118,12 @@
         <textarea id="blocklist" placeholder="war&#10;shooting"></textarea>
         <p><button id="saveBlocklist" class="primary">保存</button></p>
       </div>
+      <div class="card">
+        <h2>Today's Curiosity: 毎日出る話題(自動生成で外す)</h2>
+        <p class="hint">毎日のように出る、広い話題(例: アメリカ、メンタルヘルス)は、「いま世界で話されていること」になりにくいので、自動生成から外します。1 行に 1 語。話題の名前(日本語または英語)と、<b>完全に一致</b>したときだけ外します(エピソードの題名には、効きません)。</p>
+        <textarea id="genericList" placeholder="united states&#10;アメリカ"></textarea>
+        <p><button id="saveGeneric" class="primary">保存</button></p>
+      </div>
     </div>
   </section>
 </main>
@@ -168,7 +174,7 @@ async function boot() {
   }
   $("who").textContent = session.user.email;
   $("login").hidden = true; $("app").hidden = false; $("logout").hidden = false;
-  await Promise.all([loadIssues(), loadBlocklist()]);
+  await Promise.all([loadIssues(), loadBlocklist(), loadGeneric()]);
 }
 function showLogin() { $("login").hidden = false; $("app").hidden = true; $("logout").hidden = true; $("who").textContent = ""; }
 
@@ -466,6 +472,17 @@ async function loadBlocklist() {
   const { data } = await db.from("app_config").select("value").eq("key", "curiosity_blocklist").maybeSingle();
   $("blocklist").value = Array.isArray(data?.value) ? data.value.join("\n") : "";
 }
+async function loadGeneric() {
+  const { data } = await db.from("app_config").select("value").eq("key", "curiosity_generic_topics").maybeSingle();
+  $("genericList").value = Array.isArray(data?.value) ? data.value.join("\n") : "";
+}
+$("saveGeneric").onclick = async () => {
+  const words = [...new Set($("genericList").value.split("\n").map((x) => x.trim().toLowerCase()).filter(Boolean))];
+  const { error } = await db.rpc("admin_set_config", { p_key: "curiosity_generic_topics", p_value: words });
+  if (error) return toast("保存できませんでした: " + error.message, true);
+  toast(`保存しました(${words.length} 語)。`); loadGeneric();
+};
+
 $("saveBlocklist").onclick = async () => {
   const words = [...new Set($("blocklist").value.split("\n").map((s) => s.trim().toLowerCase()).filter(Boolean))];
   const { error } = await db.rpc("admin_set_config", { p_key: "curiosity_blocklist", p_value: words });
