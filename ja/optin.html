@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Podmotto — 番組の読み上げ音声の共有に同意する</title>
+<meta name="description" content="配信者の方へ: Podmotto での読み上げ音声の共有に同意いただくためのページです。RSS に記載のオーナーのメールアドレスで、ご本人を確認します。">
+<link rel="canonical" href="https://podmotto.github.io/ja/optin.html">
+<link rel="alternate" hreflang="en" href="https://podmotto.github.io/optin.html">
+<link rel="alternate" hreflang="ja" href="https://podmotto.github.io/ja/optin.html">
+<link rel="icon" type="image/png" sizes="32x32" href="../favicon-32.png">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Podmotto">
+<meta property="og:title" content="Podmotto — 番組の読み上げ音声の共有に同意する">
+<meta property="og:description" content="配信者の方へ: Podmotto での読み上げ音声の共有に同意いただくためのページです。RSS に記載のオーナーのメールアドレスで、ご本人を確認します。">
+<meta property="og:url" content="https://podmotto.github.io/ja/optin.html">
+<meta property="og:image" content="https://podmotto.github.io/og-icon.png">
+<meta name="twitter:card" content="summary">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{ --ink:#30323a; --muted:rgba(48,50,58,.62); --line:rgba(48,50,58,.14);
+         --green:#2d6a4f; --panel:rgba(48,50,58,.04); }
+  *{box-sizing:border-box;}
+  body{margin:0;background:#fff;color:var(--ink);line-height:1.6;
+       font-family:"Inter",-apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic","Segoe UI",sans-serif;}
+  .wrap{max-width:600px;margin:0 auto;padding:56px 24px 80px;}
+  h1{font-weight:500;font-size:clamp(26px,4.4vw,36px);
+     letter-spacing:-0.02em;line-height:1.12;margin:0 0 14px;}
+  .sub{color:var(--muted);font-size:16px;margin:0 0 32px;}
+  label{display:block;font-size:14px;font-weight:600;margin:0 0 8px;}
+  input[type=url]{width:100%;font:inherit;padding:12px 14px;border:1px solid var(--line);
+       border-radius:10px;color:var(--ink);}
+  input[type=url]:focus{outline:none;border-color:var(--green);}
+  button{font:inherit;font-weight:600;cursor:pointer;border:none;border-radius:999px;
+         background:var(--green);color:#fff;padding:12px 22px;margin-top:16px;}
+  button:disabled{opacity:.5;cursor:default;}
+  .card{border:1px solid var(--line);border-radius:14px;padding:22px;margin:28px 0;background:var(--panel);}
+  .steps{font-size:14.5px;color:var(--muted);}
+  .steps li{margin:6px 0;}
+  .result{display:none;margin-top:24px;font-size:15.5px;}
+  .ok{color:var(--green);font-weight:600;}
+  .err{color:#c0392b;}
+  .foot{color:var(--muted);font-size:12.5px;margin-top:40px;text-align:center;}
+  code{background:#f0f1f2;padding:1px 6px;border-radius:5px;font-size:13px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>番組を、世界の言語で届けるために</h1>
+  <p class="sub">Podmotto は、世界中のポッドキャストを、聴く方の言語で楽しめるアプリです。このページでは、番組の<b>読み上げ音声を、利用者の間で共有すること</b>に、同意いただけます。ご本人の確認は、番組の RSS に記載のメールアドレスで行い、同意なしに、共有することはありません。</p>
+
+  <div class="card" style="margin-top:0">
+    <b>同意いただく内容</b>
+    <ul class="steps" style="margin:10px 0 0;padding-left:20px">
+      <li>有料プランでは、自然な声で聴けるよう、外部の AI で読み上げ音声を作ります。現在は、利用者ごとに作っており、運用費用が大きくなっています。</li>
+      <li>同意いただくと、<b>一度作った読み上げ音声を、利用者の間で共有</b>します。費用が下がり、より多くの方に、番組を届けられます。</li>
+      <li>音声ファイルは、<b>配信元から直接再生</b>します。当社で、再配布することはありません。</li>
+      <li>文字起こしと翻訳の結果は、利用者の端末の中にだけ保存し、当社のサーバーには、保存しません。</li>
+      <li>同意は、番組ごとです。ご不明な点や、変更のご希望は、<a href="mailto:eguchi.hiroshi@gmail.com">eguchi.hiroshi@gmail.com</a> まで、ご連絡ください。</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <label for="rss">番組の RSS フィードの URL <span style="font-weight:400;color:var(--muted)">(または Apple Podcasts のリンク)</span></label>
+    <input id="rss" type="url" placeholder="https://feeds.example.com/your-show.xml" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <button id="go" onclick="submitRequest()">確認メールを送る</button>
+    <ol class="steps" style="margin-top:18px">
+      <li>フィードに記載のオーナーのメールアドレス(<code>&lt;itunes:owner&gt;</code>)を読み取ります。</li>
+      <li>そのアドレスに、確認のリンクを、メールでお送りします(<b>メールは、英語で届きます</b>)。</li>
+      <li>リンクを開くと、同意が完了します。</li>
+    </ol>
+  </div>
+
+  <div id="result" class="result"></div>
+
+  <div class="foot">Podmotto · 配信者の同意 — フィードのオーナーのメールで本人確認 ・ <a href="../optin.html" hreflang="en" lang="en">English</a></div>
+</div>
+
+<script>
+  const ENDPOINT = "https://plwdwolhqrezoackpeuo.supabase.co/functions/v1/optin-request";
+  const result = document.getElementById("result");
+  const btn = document.getElementById("go");
+
+  // Server messages are in English; show Japanese for the known error codes.
+  const ERRORS = {
+    spotify_unsupported: "Spotify のリンクでは、確認できません。番組の RSS フィードの URL(または Apple Podcasts のリンク)を入れてください。",
+    unresolved: "そのリンクから、RSS フィードを見つけられませんでした。RSS フィードの URL を入れてください。",
+    fetch_failed: "その RSS フィードを、取得できませんでした。URL を、ご確認ください。",
+    no_owner_email: "このフィードには、オーナーのメールアドレス(<itunes:owner>)が、載っていません。恐れ入りますが、eguchi.hiroshi@gmail.com まで、ご連絡ください。別の方法で、確認します。"
+  };
+  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+  async function submitRequest(){
+    const rss = document.getElementById("rss").value.trim();
+    result.style.display = "block";
+    if (!rss) { result.innerHTML = '<span class="err">RSS フィードの URL を入れてください。</span>'; return; }
+    btn.disabled = true;
+    result.textContent = "フィードを確認しています…";
+    try {
+      const res = await fetch(ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rss_url: rss }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        result.innerHTML = '<span class="ok">送信しました。</span> <b>' +
+          esc(data.email_masked || "フィードに記載のオーナーのアドレス") +
+          '</b> に、確認のリンクを送りました(メールは英語です)。リンクを開くと、同意が完了します。' +
+          (data.in_catalog ? "" : "<br><br><small>この番組は、まだ Podmotto のカタログにありません。カタログに載り次第、有効にします。</small>");
+      } else {
+        result.innerHTML = '<span class="err">' + esc(ERRORS[data.error] || "うまくいきませんでした。時間をおいて、もう一度お試しください。") + '</span>';
+      }
+    } catch (e) {
+      result.innerHTML = '<span class="err">通信に失敗しました。時間をおいて、もう一度お試しください。</span>';
+    } finally {
+      btn.disabled = false;
+    }
+  }
+</script>
+</body>
+</html>
