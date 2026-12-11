@@ -60,6 +60,7 @@
   <section id="app" hidden>
     <div class="tabs">
       <button data-tab="curiosity" class="on">今日の好奇心(承認)</button>
+      <button data-tab="comments">感想</button>
       <button data-tab="curator">Guest Curator</button>
       <button data-tab="settings">設定</button>
     </div>
@@ -88,6 +89,15 @@
         <h2>承認待ちの候補(毎晩 06:00 UTC に作成)</h2>
         <p class="hint">問いを確認・修正し、<b>公開する日</b>を選んで「この日に承認」を押してください。その日にすでに予約があるときは、入れ替わります(当日の朝に、新しい話題で差し替えることもできます)。ほかの候補は、翌晩に作り直されます。</p>
         <div id="curPending"></div>
+      </div>
+    </div>
+
+    <!-- Listener comments to creators -->
+    <div id="tab-comments" hidden>
+      <div class="card">
+        <div class="row"><h2 style="flex:1;margin:0">配信者へのコメント</h2><select id="cmStatus" class="fit" style="width:auto"><option value="new">新着</option><option value="sent">送信済み</option><option value="hidden">非表示</option><option value="">すべて</option></select><button id="reloadCm" class="fit">更新</button></div>
+        <p class="hint" style="margin:6px 0 0">利用者が、番組・エピソードに書いたコメントです。非公開で、他の利用者には見えません。配信者には、「感想のまとめメール」に同意した方だけに、メールで届けます(メールの準備ができるまでは、ここから手で連絡します)。</p>
+        <div id="cmList"></div>
       </div>
     </div>
 
@@ -216,7 +226,8 @@ $("logout").onclick = async () => { await db.auth.signOut(); showLogin(); };
 
 document.querySelectorAll(".tabs button").forEach((b) => (b.onclick = () => {
   document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
-  for (const t of ["curiosity", "curator", "settings"]) $("tab-" + t).hidden = b.dataset.tab !== t;
+  for (const t of ["curiosity", "comments", "curator", "settings"]) $("tab-" + t).hidden = b.dataset.tab !== t;
+  if (b.dataset.tab === "comments") loadComments();
 }));
 
 
@@ -462,6 +473,137 @@ $("mkCreate").onclick = async () => {
   mkEpisodes = []; $("mkResults").replaceChildren();
   loadCuriosity();
 };
+
+// ── Listener comments to creators ───────────────────────────────────────
+$("reloadCm").onclick = () => loadComments();
+$("cmStatus").onchange = () => loadComments();
+
+const flagOf = (cc) => (cc && /^[A-Z]{2}$/.test(cc) ? String.fromCodePoint(...[...cc].map((c) => 127397 + c.charCodeAt(0))) : "");
+
+async function translateComment(c, lang) {
+  if (c.translations?.[lang]) return c.translations[lang];
+  const { data, error } = await db.functions.invoke("admin-translate", { body: { text: c.body, targets: [lang] } });
+  if (error) {
+    let detail = error.message;
+    try { detail = (await error.context.json()).error ?? detail; } catch { /* keep */ }
+    throw new Error(detail);
+  }
+  const t = data?.translations?.[lang];
+  if (!t) throw new Error("翻訳が返りませんでした");
+  await db.rpc("admin_set_comment_translation", { p_id: c.id, p_lang: lang, p_text: t });
+  c.translations = { ...(c.translations || {}), [lang]: t };
+  return t;
+}
+
+async function loadComments() {
+  const status = $("cmStatus").value;
+  let q = db.from("creator_comments").select("*").order("created_at", { ascending: false }).limit(300);
+  if (status) q = q.eq("status", status);
+  const { data, error } = await q;
+  if (error) return toast("読み込めません: " + error.message, true);
+  const box = $("cmList"); box.replaceChildren();
+  if (!data.length) return box.append(h("p", { class: "hint" }, "コメントは、ありません。"));
+  const byShow = new Map();
+  for (const c of data) byShow.set(c.podcast_rss_url, [...(byShow.get(c.podcast_rss_url) ?? []), c]);
+  for (const [rss, list] of byShow) box.append(showGroup(rss, list));
+}
+
+function showGroup(rss, list) {
+  const first = list[0];
+  const title = first.podcast_title ?? rss;
+  const creatorLang = ["ja", "en"].includes(first.podcast_language) ? first.podcast_language : "en";
+  const picked = new Set(list.filter((c) => c.status === "new").map((c) => c.id));
+  const rows = h("div", {});
+
+  list.forEach((c) => {
+    const trBox = h("div", { class: "hint", style: "margin-top:6px;white-space:pre-wrap" }, c.translations?.ja ? "日本語: " + c.translations.ja : "");
+    const chk = h("input", { type: "checkbox", style: "width:auto", ...(c.status === "new" ? { checked: "" } : {}) });
+    chk.onchange = () => (chk.checked ? picked.add(c.id) : picked.delete(c.id));
+    const trBtn = h("button", { class: "fit", style: "padding:3px 10px;font-size:12px" }, "日本語に翻訳");
+    trBtn.onclick = async () => {
+      trBtn.disabled = true;
+      try { trBox.textContent = "日本語: " + (await translateComment(c, "ja")); } catch (e) { toast("翻訳できません: " + (e.message ?? e), true); }
+      trBtn.disabled = false;
+    };
+    const hide = h("button", { class: "fit", style: "padding:3px 10px;font-size:12px" }, c.status === "hidden" ? "戻す" : "非表示");
+    hide.onclick = async () => {
+      const { error } = await db.rpc("admin_set_comment_status", { p_ids: [c.id], p_status: c.status === "hidden" ? "new" : "hidden" });
+      if (error) return toast("変更できません: " + error.message, true);
+      loadComments();
+    };
+    const del = h("button", { class: "fit danger", style: "padding:3px 10px;font-size:12px" }, "削除");
+    del.onclick = async () => {
+      if (!confirm("このコメントを削除します。元に戻せません。よろしいですか?")) return;
+      const { error } = await db.rpc("admin_delete_comments", { p_ids: [c.id] });
+      if (error) return toast("削除できません: " + error.message, true);
+      loadComments();
+    };
+    const meta = [
+      c.scope === "episode" ? "エピソード: " + (c.episode_title ?? "") : "番組へのコメント",
+      (c.author_name ?? "匿名") + " " + flagOf(c.country) + (c.country ? " " + c.country : ""),
+      c.ui_lang ? "言語 " + c.ui_lang : "", new Date(c.created_at).toLocaleString("ja-JP"),
+      c.status === "sent" ? "送信済み" : c.status === "hidden" ? "非表示" : "",
+    ].filter(Boolean).join(" ・ ");
+    rows.append(h("div", { style: "border-top:1px solid var(--line);padding:10px 0" },
+      h("div", { class: "row", style: "align-items:flex-start" }, c.status === "new" ? chk : h("span", { class: "fit" }),
+        h("div", {}, h("div", { class: "hint" }, meta), h("div", { style: "white-space:pre-wrap;margin-top:4px" }, c.body), trBox)),
+      h("div", { class: "row", style: "justify-content:flex-end;gap:6px;margin-top:6px" }, trBtn, hide, del)));
+  });
+
+  const emailBox = h("span", { class: "hint" }, "");
+  const lookup = h("button", { class: "fit", style: "padding:3px 10px;font-size:12px" }, "配信者のメールを調べる");
+  let ownerAddr = null;
+  lookup.onclick = async () => {
+    lookup.disabled = true;
+    try {
+      const { data, error } = await db.functions.invoke("admin-rss-search", { body: { owner_email_of: rss } });
+      if (error) { let d = error.message; try { d = (await error.context.json()).error ?? d; } catch { /* keep */ } throw new Error(d); }
+      ownerAddr = data.email; emailBox.textContent = data.email ? "宛先: " + data.email : "RSS に、メールアドレスが載っていません。";
+    } catch (e) { toast("調べられません: " + (e.message ?? e), true); }
+    lookup.disabled = false;
+  };
+
+  const draft = h("button", { class: "primary fit" }, "メールの下書きを作る");
+  draft.onclick = async () => {
+    const sel = list.filter((c) => picked.has(c.id));
+    if (!sel.length) return toast("送るコメントに、チェックを入れてください。", true);
+    draft.disabled = true;
+    try {
+      const parts = [];
+      for (const c of sel) {
+        const tr = creatorLang !== c.ui_lang ? await translateComment(c, creatorLang).catch(() => null) : null;
+        const who = (c.author_name ?? (creatorLang === "ja" ? "匿名" : "Anonymous")) + (c.country ? ` (${c.country})` : "");
+        const where = c.scope === "episode" ? (creatorLang === "ja" ? `エピソード「${c.episode_title ?? ""}」` : `Episode "${c.episode_title ?? ""}"`) : (creatorLang === "ja" ? "番組へのコメント" : "About the show");
+        parts.push([`■ ${where}`, `${who}`, tr ? `${tr}\n\n(Original / 原文)\n${c.body}` : c.body].join("\n"));
+      }
+      const subj = creatorLang === "ja" ? `【Podmotto】「${title}」に、聴き手から感想が届いています` : `Messages from your listeners on Podmotto: ${title}`;
+      const intro = creatorLang === "ja"
+        ? `はじめまして。多言語ポッドキャストプレーヤー「Podmotto」です。\n「${title}」に、聴き手の方から、次のコメントが届きました。お名前は、ご本人が入力したものです(空欄の場合は、匿名です)。\n`
+        : `Hello,\n\nWe are Podmotto, a multilingual podcast player. Listeners of "${title}" sent you the following message(s). Names are as entered by the listeners (anonymous if left blank).\n`;
+      const outro = creatorLang === "ja"
+        ? `\n今後、このようなメールが不要でしたら、このメールに、ご返信ください。\n\nPodmotto <podmotto@gmail.com>\nhttps://podmotto.github.io/ja/`
+        : `\nIf you'd rather not receive these, just reply and let us know.\n\nPodmotto <podmotto@gmail.com>\nhttps://podmotto.github.io/`;
+      const bodyText = `${intro}\n${parts.join("\n\n---\n\n")}\n${outro}`;
+      try { await navigator.clipboard.writeText(`${subj}\n\n${bodyText}`); toast("件名と本文を、コピーしました。"); } catch { /* clipboard may be blocked */ }
+      window.open(`mailto:${ownerAddr ?? ""}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(bodyText.slice(0, 1700))}`, "_blank");
+    } catch (e) { toast("下書きを作れません: " + (e.message ?? e), true); }
+    draft.disabled = false;
+  };
+  const sentBtn = h("button", { class: "fit" }, "チェックしたものを、送信済みにする");
+  sentBtn.onclick = async () => {
+    const ids = list.filter((c) => picked.has(c.id)).map((c) => c.id);
+    if (!ids.length) return toast("チェックを入れてください。", true);
+    const { error } = await db.rpc("admin_set_comment_status", { p_ids: ids, p_status: "sent" });
+    if (error) return toast("変更できません: " + error.message, true);
+    toast("送信済みにしました。");
+    loadComments();
+  };
+
+  return h("div", { style: "border:1px solid var(--line);border-radius:10px;padding:12px;margin:12px 0" },
+    h("div", { class: "row" }, h("h2", { style: "margin:0;flex:1;font-size:15px" }, `${title}(${list.length} 件)`), lookup),
+    h("div", {}, emailBox), rows,
+    h("div", { class: "row", style: "justify-content:flex-end;gap:8px;margin-top:10px;flex-wrap:wrap" }, sentBtn, draft));
+}
 
 // ── Guest Curator: list ─────────────────────────────────────────────────
 async function loadIssues() {
