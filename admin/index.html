@@ -73,6 +73,18 @@
         <div id="curFallback"></div>
       </div>
       <div class="card">
+        <h2>手動で話題を作る</h2>
+        <p class="hint">見出し(日本語と英語は必須)と、エピソードを 3〜8 件選んで、公開する日を決めます。エピソードは、Podmotto のデータベースにあるものだけ、選べます。</p>
+        <div id="mkFields"></div>
+        <div class="row" style="margin-top:6px"><button id="mkTranslate" class="fit">日本語から他の言語を自動で入れる</button><span class="hint" id="mkTransHint"></span></div>
+        <label style="margin-top:14px">エピソードを探す(題名・番組名の一部)</label>
+        <div class="row"><input id="mkQ" placeholder="例: AfD / 選挙 / Europa"><button id="mkSearch" class="fit">探す</button></div>
+        <div id="mkResults"></div>
+        <label style="margin-top:14px">選んだエピソード(<span id="mkCount">0</span> 件、上から順に表示)</label>
+        <div id="mkPicked"></div>
+        <p class="row" style="margin-top:14px;flex-wrap:wrap"><span class="hint fit">公開日</span><input id="mkDate" type="date" style="width:auto"><button id="mkCreate" class="primary fit">この日に公開</button><span></span></p>
+      </div>
+      <div class="card">
         <h2>承認待ちの候補(毎晩 06:00 UTC に作成)</h2>
         <p class="hint">問いを確認・修正し、<b>公開する日</b>を選んで「この日に承認」を押してください。その日にすでに予約があるときは、入れ替わります(当日の朝に、新しい話題で差し替えることもできます)。ほかの候補は、翌晩に作り直されます。</p>
         <div id="curPending"></div>
@@ -236,6 +248,7 @@ async function loadCuriosity() {
   const manualBy = Object.fromEntries((manual || []).map((m) => [m.publish_date, m.question_ja]));
   const schedBy = Object.fromEntries(scheduled.map((r) => [r.scheduled_for, r]));
   window.__taken = new Set([...Object.keys(manualBy), ...Object.keys(schedBy)]);
+  window.__manualDates = new Set(Object.keys(manualBy));
 
   // 14-day calendar; remember what each day will actually show
   const cal = $("curCalendar"); cal.replaceChildren();
@@ -264,6 +277,7 @@ async function loadCuriosity() {
     detail.append(themeCard(fallback, "fallback"));
   }
 
+  if (!window.__makerReady) { window.__makerReady = true; initMaker(); }
   const pBox = $("curPending"); pBox.replaceChildren();
   if (!pending.length) pBox.append(h("p", { class: "hint" }, "承認待ちの候補は、ありません。"));
   pending.forEach((r) => pBox.append(themeCard(r, "pending")));
@@ -343,6 +357,105 @@ function themeCard(r, kind) {
     ...fields, h("label", {}, "参照するエピソード(" + eps.length + " 件)"), epList,
     h("p", { class: "row", style: "margin-top:12px;flex-wrap:wrap" }, ...btns, h("span", {})));
 }
+
+
+// ── Create a theme by hand ──────────────────────────────────────────────
+const mkInputs = {};
+let mkEpisodes = [];   // [{id, title, language, pub_date, podcast}]
+const LANG_NAMES = { en: "English", fr: "French", de: "German", es: "Spanish", zh: "Simplified Chinese", ko: "Korean" };
+
+function initMaker() {
+  const box = $("mkFields"); box.replaceChildren();
+  for (const [code, label] of QLANGS) {
+    const inp = h("input", { placeholder: code === "ja" ? "例: ヨーロッパで続く極右派政党の躍進について" : "" });
+    mkInputs[code] = inp;
+    box.append(h("div", {}, h("label", {}, label + (code === "ja" || code === "en" ? " *" : "")), inp));
+  }
+  let d = edToday ?? new Date().toISOString().slice(0, 10);
+  while (window.__taken?.has(d)) d = addDays(d, 1);
+  $("mkDate").value = d; $("mkDate").min = edToday ?? d;
+  renderMkPicked();
+}
+
+$("mkTranslate").onclick = async () => {
+  const ja = mkInputs.ja.value.trim();
+  if (!ja) return toast("先に日本語の見出しを入れてください。", true);
+  $("mkTranslate").disabled = true; $("mkTransHint").textContent = "翻訳中…";
+  try {
+    for (const [code, name] of Object.entries(LANG_NAMES)) {
+      const { data, error } = await db.functions.invoke("translate", { body: { text: ja, target_language: name, mode: "short", source_lang: "ja" } });
+      if (error) throw error;
+      if (data?.translated) mkInputs[code].value = String(data.translated).trim();
+    }
+    $("mkTransHint").textContent = "自動翻訳です。必ず目で確認してください(特に、政治に関する語)。";
+  } catch (e) {
+    $("mkTransHint").textContent = ""; toast("翻訳できませんでした: " + (e.message ?? e), true);
+  } finally { $("mkTranslate").disabled = false; }
+};
+
+$("mkSearch").onclick = mkSearch;
+$("mkQ").addEventListener("keydown", (e) => e.key === "Enter" && mkSearch());
+async function mkSearch() {
+  const term = $("mkQ").value.trim().replace(/[%,()]/g, " ");
+  if (term.length < 2) return toast("2 文字以上で入力してください。", true);
+  const cols = "id, title, language, pub_date, podcasts(title, language)";
+  const a = db.from("episodes").select(cols).ilike("title", `%${term}%`).not("audio_url", "is", null).order("pub_date", { ascending: false }).limit(20);
+  const shows = await db.from("podcasts").select("id").ilike("title", `%${term}%`).limit(10);
+  const b = shows.data?.length
+    ? db.from("episodes").select(cols).in("podcast_id", shows.data.map((x) => x.id)).not("audio_url", "is", null).order("pub_date", { ascending: false }).limit(15)
+    : Promise.resolve({ data: [] });
+  const [ra, rb] = await Promise.all([a, b]);
+  if (ra.error) return toast("検索できません: " + ra.error.message, true);
+  const seen = new Set();
+  const rows = [...ra.data, ...(rb.data ?? [])].filter((e) => !seen.has(e.id) && seen.add(e.id)).slice(0, 25);
+  const box = $("mkResults"); box.replaceChildren();
+  if (!rows.length) box.append(h("p", { class: "hint" }, "見つかりませんでした。"));
+  for (const e of rows) {
+    const already = mkEpisodes.some((x) => x.id === e.id);
+    const btn = h("button", { class: "fit", disabled: already ? "" : null }, already ? "追加済み" : "追加");
+    btn.onclick = () => {
+      if (mkEpisodes.length >= 8) return toast("エピソードは、8 件までです。", true);
+      mkEpisodes.push({ id: e.id, title: e.title, language: e.language ?? e.podcasts?.language, pub_date: e.pub_date, podcast: e.podcasts?.title });
+      renderMkPicked(); btn.disabled = true; btn.textContent = "追加済み";
+    };
+    box.append(h("div", { class: "item" },
+      h("span", { class: "badge fit" }, e.language ?? e.podcasts?.language ?? "?"),
+      h("div", { class: "t" }, h("b", {}, e.title), h("span", {}, `${e.podcasts?.title ?? ""} ・ ${e.pub_date ? new Date(e.pub_date).toLocaleDateString("ja-JP") : ""}`)), btn));
+  }
+}
+
+function renderMkPicked() {
+  $("mkCount").textContent = String(mkEpisodes.length);
+  const box = $("mkPicked"); box.replaceChildren();
+  if (!mkEpisodes.length) box.append(h("p", { class: "hint" }, "まだ選ばれていません。"));
+  mkEpisodes.forEach((e, i) => {
+    const up = h("button", { class: "fit", disabled: i === 0 ? "" : null }, "↑"); up.onclick = () => { [mkEpisodes[i - 1], mkEpisodes[i]] = [mkEpisodes[i], mkEpisodes[i - 1]]; renderMkPicked(); };
+    const dn = h("button", { class: "fit", disabled: i === mkEpisodes.length - 1 ? "" : null }, "↓"); dn.onclick = () => { [mkEpisodes[i + 1], mkEpisodes[i]] = [mkEpisodes[i], mkEpisodes[i + 1]]; renderMkPicked(); };
+    const rm = h("button", { class: "fit danger" }, "外す"); rm.onclick = () => { mkEpisodes.splice(i, 1); renderMkPicked(); };
+    box.append(h("div", { class: "item" }, h("span", { class: "hint fit" }, String(i + 1)), h("span", { class: "badge fit" }, e.language ?? "?"),
+      h("div", { class: "t" }, h("b", {}, e.title), h("span", {}, e.podcast ?? "")), up, dn, rm));
+  });
+}
+
+$("mkCreate").onclick = async () => {
+  const q = {};
+  for (const [code] of QLANGS) { const v = mkInputs[code].value.trim(); if (v) q[code] = v; }
+  if (!q.ja || !q.en) return toast("日本語と英語の見出しは必須です。", true);
+  if (mkEpisodes.length < 3) return toast("エピソードを、3 件以上選んでください。", true);
+  const day = $("mkDate").value;
+  if (!day || day < edToday) return toast("今日以降の日付を選んでください。", true);
+  const manualClash = window.__manualDates?.has(day) ? "\\n(その日には、手動の行(世界の好奇心の日付別設定)があり、そちらが優先されます)" : "";
+  const replacing = window.__taken?.has(day) ? "\\n(その日の自動の予約は、入れ替わります)" : "";
+  if (!confirm(`${fmtDay(day)} に公開します。${replacing}${manualClash}\\n\\n${q.ja}\\n\\nよろしいですか?`)) return;
+  $("mkCreate").disabled = true;
+  const { error } = await db.rpc("admin_create_theme", { p_date: day, p_questions: q, p_episode_ids: mkEpisodes.map((e) => e.id) });
+  $("mkCreate").disabled = false;
+  if (error) return toast("作成できませんでした: " + error.message, true);
+  toast(`${fmtDay(day)} に公開します。`);
+  for (const [code] of QLANGS) mkInputs[code].value = "";
+  mkEpisodes = []; $("mkResults").replaceChildren();
+  loadCuriosity();
+};
 
 // ── Guest Curator: list ─────────────────────────────────────────────────
 async function loadIssues() {
