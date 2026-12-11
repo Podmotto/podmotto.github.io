@@ -382,12 +382,18 @@ $("mkTranslate").onclick = async () => {
   if (!ja) return toast("先に日本語の見出しを入れてください。", true);
   $("mkTranslate").disabled = true; $("mkTransHint").textContent = "翻訳中…";
   try {
-    for (const [code, name] of Object.entries(LANG_NAMES)) {
-      const { data, error } = await db.functions.invoke("translate", { body: { text: ja, target_language: name, mode: "short", source_lang: "ja" } });
-      if (error) throw error;
-      if (data?.translated) mkInputs[code].value = String(data.translated).trim();
+    const { data, error } = await db.functions.invoke("admin-translate", { body: { text: ja, source: "ja" } });
+    if (error) {
+      let detail = error.message;
+      try { detail = (await error.context.json()).error ?? detail; } catch { /* keep message */ }
+      throw new Error(detail);
     }
-    $("mkTransHint").textContent = "自動翻訳です。必ず目で確認してください(特に、政治に関する語)。";
+    let n = 0;
+    for (const code of Object.keys(LANG_NAMES)) {
+      const v = data?.translations?.[code];
+      if (v) { mkInputs[code].value = v; n++; }
+    }
+    $("mkTransHint").textContent = `${n} 言語に入れました。自動翻訳なので、必ず目で確認してください(特に、政治に関する語)。`;
   } catch (e) {
     $("mkTransHint").textContent = ""; toast("翻訳できませんでした: " + (e.message ?? e), true);
   } finally { $("mkTranslate").disabled = false; }
