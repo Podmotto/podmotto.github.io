@@ -508,30 +508,50 @@ async function loadComments() {
   for (const [rss, list] of byShow) box.append(showGroup(rss, list));
 }
 
+// Languages the translator supports (same list as the admin-translate function).
+const CM_LANGS = { ja: "日本語", en: "English", fr: "Français", de: "Deutsch", es: "Español", it: "Italiano", pt: "Português", nl: "Nederlands", sv: "Svenska", no: "Norsk", da: "Dansk", zh: "中文", ko: "한국어", th: "ไทย", vi: "Tiếng Việt", ar: "العربية", hi: "हिन्दी", he: "עברית", is: "Íslenska" };
+
 function showGroup(rss, list) {
   const first = list[0];
-  const title = first.podcast_title ?? rss;
-  const creatorLang = ["ja", "en"].includes(first.podcast_language) ? first.podcast_language : "en";
+  const title = first.podcast_title ?? rss ?? "(番組名なし)";
+  const origLang = first.podcast_language && CM_LANGS[first.podcast_language] ? first.podcast_language : "en";
+  const origName = CM_LANGS[origLang];
   const picked = new Set(list.filter((c) => c.status === "new").map((c) => c.id));
   const rows = h("div", {});
+  const trShown = {};   // comment id -> element showing the translation(s)
 
   list.forEach((c) => {
-    const trBox = h("div", { class: "hint", style: "margin-top:6px;white-space:pre-wrap" }, c.translations?.ja ? "日本語: " + c.translations.ja : "");
+    const trBox = h("div", { class: "hint", style: "margin-top:6px;white-space:pre-wrap" }, "");
+    trShown[c.id] = trBox;
+    const showTr = () => {
+      const lines = [];
+      if (c.translations?.[origLang] && origLang !== c.ui_lang) lines.push(`${origName}: ${c.translations[origLang]}`);
+      if (c.translations?.ja && c.ui_lang !== "ja") lines.push(`日本語: ${c.translations.ja}`);
+      trBox.textContent = lines.join("\n\n");
+    };
+    showTr();
     const chk = h("input", { type: "checkbox", style: "width:auto", ...(c.status === "new" ? { checked: "" } : {}) });
     chk.onchange = () => (chk.checked ? picked.add(c.id) : picked.delete(c.id));
-    const trBtn = h("button", { class: "fit", style: "padding:3px 10px;font-size:12px" }, "日本語に翻訳");
-    trBtn.onclick = async () => {
-      trBtn.disabled = true;
-      try { trBox.textContent = "日本語: " + (await translateComment(c, "ja")); } catch (e) { toast("翻訳できません: " + (e.message ?? e), true); }
-      trBtn.disabled = false;
+    const small = "padding:3px 10px;font-size:12px";
+    const trOrig = h("button", { class: "fit", style: small }, `原語(${origName})に翻訳`);
+    trOrig.onclick = async () => {
+      trOrig.disabled = true; trOrig.textContent = "翻訳中…";
+      try { await translateComment(c, origLang); showTr(); } catch (e) { toast("翻訳できません: " + (e.message ?? e), true); }
+      trOrig.disabled = false; trOrig.textContent = `原語(${origName})に翻訳`;
     };
-    const hide = h("button", { class: "fit", style: "padding:3px 10px;font-size:12px" }, c.status === "hidden" ? "戻す" : "非表示");
+    const trJa = h("button", { class: "fit", style: small }, "日本語に翻訳");
+    trJa.onclick = async () => {
+      trJa.disabled = true; trJa.textContent = "翻訳中…";
+      try { await translateComment(c, "ja"); showTr(); } catch (e) { toast("翻訳できません: " + (e.message ?? e), true); }
+      trJa.disabled = false; trJa.textContent = "日本語に翻訳";
+    };
+    const hide = h("button", { class: "fit", style: small }, c.status === "hidden" ? "戻す" : "非表示");
     hide.onclick = async () => {
       const { error } = await db.rpc("admin_set_comment_status", { p_ids: [c.id], p_status: c.status === "hidden" ? "new" : "hidden" });
       if (error) return toast("変更できません: " + error.message, true);
       loadComments();
     };
-    const del = h("button", { class: "fit danger", style: "padding:3px 10px;font-size:12px" }, "削除");
+    const del = h("button", { class: "fit danger", style: small }, "削除");
     del.onclick = async () => {
       if (!confirm("このコメントを削除します。元に戻せません。よろしいですか?")) return;
       const { error } = await db.rpc("admin_delete_comments", { p_ids: [c.id] });
@@ -541,53 +561,91 @@ function showGroup(rss, list) {
     const meta = [
       c.scope === "episode" ? "エピソード: " + (c.episode_title ?? "") : "番組へのコメント",
       (c.author_name ?? "匿名") + " " + flagOf(c.country) + (c.country ? " " + c.country : ""),
-      c.ui_lang ? "言語 " + c.ui_lang : "", new Date(c.created_at).toLocaleString("ja-JP"),
+      c.ui_lang ? "書かれた言語 " + c.ui_lang : "", new Date(c.created_at).toLocaleString("ja-JP"),
       c.status === "sent" ? "送信済み" : c.status === "hidden" ? "非表示" : "",
     ].filter(Boolean).join(" ・ ");
     rows.append(h("div", { style: "border-top:1px solid var(--line);padding:10px 0" },
       h("div", { class: "row", style: "align-items:flex-start" }, c.status === "new" ? chk : h("span", { class: "fit" }),
         h("div", {}, h("div", { class: "hint" }, meta), h("div", { style: "white-space:pre-wrap;margin-top:4px" }, c.body), trBox)),
-      h("div", { class: "row", style: "justify-content:flex-end;gap:6px;margin-top:6px" }, trBtn, hide, del)));
+      h("div", { class: "row", style: "justify-content:flex-end;gap:6px;margin-top:6px;flex-wrap:wrap" }, trOrig, ...(origLang === "ja" ? [] : [trJa]), hide, del)));
   });
 
-  const emailBox = h("span", { class: "hint" }, "");
+  // ---- owner e-mail lookup: the result stays visible ----
+  const status = h("div", { style: "margin:6px 0;font-size:13px" }, "");
+  const toInput = h("input", { placeholder: "宛先のメールアドレス(調べるか、手で入力)", style: "margin-top:4px" });
+  const setStatus = (msg, kind) => { status.textContent = msg; status.style.color = kind === "ok" ? "var(--green)" : kind === "err" ? "var(--bad)" : "var(--mute)"; status.style.fontWeight = kind ? "600" : "400"; };
   const lookup = h("button", { class: "fit", style: "padding:3px 10px;font-size:12px" }, "配信者のメールを調べる");
-  let ownerAddr = null;
   lookup.onclick = async () => {
-    lookup.disabled = true;
+    if (!rss) return setStatus("この番組は、フィードの URL が分からないため、調べられません(宛先は、手で入力してください)。", "err");
+    lookup.disabled = true; setStatus("調べています…", "");
     try {
       const { data, error } = await db.functions.invoke("admin-rss-search", { body: { owner_email_of: rss } });
       if (error) { let d = error.message; try { d = (await error.context.json()).error ?? d; } catch { /* keep */ } throw new Error(d); }
-      ownerAddr = data.email; emailBox.textContent = data.email ? "宛先: " + data.email : "RSS に、メールアドレスが載っていません。";
-    } catch (e) { toast("調べられません: " + (e.message ?? e), true); }
+      if (data.email) { toInput.value = data.email; setStatus("見つかりました: " + data.email + "(下の宛先に入れました)", "ok"); }
+      else setStatus("見つかりませんでした。この番組の RSS には、メールアドレスが載っていません。", "err");
+    } catch (e) { setStatus("調べられませんでした: " + (e.message ?? e), "err"); }
     lookup.disabled = false;
   };
+
+  // ---- draft panel (shown on this page) ----
+  const panel = h("div", { hidden: "", style: "margin-top:12px;border:1px solid var(--green);border-radius:10px;padding:12px;background:#f6faf7" });
+  const subjInput = h("input", {});
+  const bodyArea = h("textarea", { style: "min-height:320px;font-size:13px" });
+  const draftNote = h("div", { class: "hint", style: "margin-top:6px" }, "");
+  const copyBtn = h("button", { class: "fit" }, "件名と本文をコピー");
+  copyBtn.onclick = async () => {
+    try { await navigator.clipboard.writeText(`${subjInput.value}\n\n${bodyArea.value}`); toast("コピーしました。"); }
+    catch { bodyArea.select(); toast("自動でコピーできませんでした。本文を選択したので、手でコピーしてください。", true); }
+  };
+  const mailBtn = h("button", { class: "fit" }, "メールソフトで開く");
+  mailBtn.onclick = () => {
+    const body = bodyArea.value;
+    if (body.length > 1700) toast("本文が長いため、メールソフトには、先頭だけが入ります。「コピー」で全文を貼ってください。", true);
+    window.open(`mailto:${encodeURIComponent(toInput.value.trim())}?subject=${encodeURIComponent(subjInput.value)}&body=${encodeURIComponent(body.slice(0, 1700))}`, "_blank");
+  };
+  const closeBtn = h("button", { class: "fit" }, "閉じる"); closeBtn.onclick = () => (panel.hidden = true);
+  panel.append(h("h2", { style: "margin:0 0 8px;font-size:14px" }, "メールの下書き"),
+    h("label", {}, "宛先"), toInput, h("label", {}, "件名"), subjInput, h("label", {}, "本文(ここで、直せます)"), bodyArea, draftNote,
+    h("div", { class: "row", style: "justify-content:flex-end;gap:8px;margin-top:10px;flex-wrap:wrap" }, closeBtn, copyBtn, mailBtn));
 
   const draft = h("button", { class: "primary fit" }, "メールの下書きを作る");
   draft.onclick = async () => {
     const sel = list.filter((c) => picked.has(c.id));
     if (!sel.length) return toast("送るコメントに、チェックを入れてください。", true);
-    draft.disabled = true;
+    draft.disabled = true; draft.textContent = "作っています…";
     try {
+      const L = origLang;
+      // 1) comments in the creator's language
       const parts = [];
       for (const c of sel) {
-        const tr = creatorLang !== c.ui_lang ? await translateComment(c, creatorLang).catch(() => null) : null;
-        const who = (c.author_name ?? (creatorLang === "ja" ? "匿名" : "Anonymous")) + (c.country ? ` (${c.country})` : "");
-        const where = c.scope === "episode" ? (creatorLang === "ja" ? `エピソード「${c.episode_title ?? ""}」` : `Episode "${c.episode_title ?? ""}"`) : (creatorLang === "ja" ? "番組へのコメント" : "About the show");
-        parts.push([`■ ${where}`, `${who}`, tr ? `${tr}\n\n(Original / 原文)\n${c.body}` : c.body].join("\n"));
+        const tr = c.ui_lang !== L ? await translateComment(c, L).catch(() => null) : null;
+        const who = (c.author_name ?? "") + (c.country ? ` (${c.country})` : "");
+        const where = c.scope === "episode" ? `Episode: ${c.episode_title ?? ""}` : "About the show";
+        parts.push([`■ ${where}`, who.trim() || "—", tr ? `${tr}\n\n[Original]\n${c.body}` : c.body].filter(Boolean).join("\n"));
       }
-      const subj = creatorLang === "ja" ? `【Podmotto】「${title}」に、聴き手から感想が届いています` : `Messages from your listeners on Podmotto: ${title}`;
-      const intro = creatorLang === "ja"
-        ? `はじめまして。多言語ポッドキャストプレーヤー「Podmotto」です。\n「${title}」に、聴き手の方から、次のコメントが届きました。お名前は、ご本人が入力したものです(空欄の場合は、匿名です)。\n`
-        : `Hello,\n\nWe are Podmotto, a multilingual podcast player. Listeners of "${title}" sent you the following message(s). Names are as entered by the listeners (anonymous if left blank).\n`;
-      const outro = creatorLang === "ja"
-        ? `\n今後、このようなメールが不要でしたら、このメールに、ご返信ください。\n\nPodmotto <podmotto@gmail.com>\nhttps://podmotto.github.io/ja/`
-        : `\nIf you'd rather not receive these, just reply and let us know.\n\nPodmotto <podmotto@gmail.com>\nhttps://podmotto.github.io/`;
-      const bodyText = `${intro}\n${parts.join("\n\n---\n\n")}\n${outro}`;
-      try { await navigator.clipboard.writeText(`${subj}\n\n${bodyText}`); toast("件名と本文を、コピーしました。"); } catch { /* clipboard may be blocked */ }
-      window.open(`mailto:${ownerAddr ?? ""}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(bodyText.slice(0, 1700))}`, "_blank");
+      // 2) greeting / closing in the creator's language
+      const enSubj = `Messages from your listeners on Podmotto: ${title}`;
+      const enIntro = `Hello,\n\nWe are Podmotto, a multilingual podcast player. Listeners of "${title}" sent you the following message(s). Names are as entered by the listeners (anonymous if left blank).`;
+      const enOutro = `If you would rather not receive these, just reply and let us know.\n\nPodmotto <podmotto@gmail.com>\nhttps://podmotto.github.io/`;
+      let subj = enSubj, intro = enIntro, outro = enOutro;
+      if (L === "ja") {
+        subj = `【Podmotto】「${title}」に、聴き手から感想が届いています`;
+        intro = `はじめまして。多言語ポッドキャストプレーヤー「Podmotto」です。\n「${title}」に、聴き手の方から、次のコメントが届きました。お名前は、ご本人が入力したものです(空欄の場合は、匿名です)。`;
+        outro = `今後、このようなメールが不要でしたら、このメールに、ご返信ください。\n\nPodmotto <podmotto@gmail.com>\nhttps://podmotto.github.io/ja/`;
+      } else if (L !== "en") {
+        try {
+          const { data } = await db.functions.invoke("admin-translate", { body: { text: `${enSubj}\n===\n${enIntro}\n===\n${enOutro.split("\n\n")[0]}`, targets: [L] } });
+          const t = data?.translations?.[L];
+          const segs = t ? t.split(/\n===\n/) : [];
+          if (segs.length === 3) { subj = segs[0].trim(); intro = segs[1].trim(); outro = `${segs[2].trim()}\n\nPodmotto <podmotto@gmail.com>\nhttps://podmotto.github.io/`; }
+        } catch { /* keep English */ }
+      }
+      subjInput.value = subj;
+      bodyArea.value = `${intro}\n\n${parts.join("\n\n---\n\n")}\n\n${outro}`;
+      draftNote.textContent = `${origName} で作りました(番組の言語)。送る前に、必ず目で確認してください。` + (toInput.value.trim() ? "" : " 宛先が空です。「配信者のメールを調べる」を押すか、手で入力してください。");
+      panel.hidden = false; panel.scrollIntoView({ behavior: "smooth", block: "center" });
     } catch (e) { toast("下書きを作れません: " + (e.message ?? e), true); }
-    draft.disabled = false;
+    draft.disabled = false; draft.textContent = "メールの下書きを作る";
   };
   const sentBtn = h("button", { class: "fit" }, "チェックしたものを、送信済みにする");
   sentBtn.onclick = async () => {
@@ -600,9 +658,10 @@ function showGroup(rss, list) {
   };
 
   return h("div", { style: "border:1px solid var(--line);border-radius:10px;padding:12px;margin:12px 0" },
-    h("div", { class: "row" }, h("h2", { style: "margin:0;flex:1;font-size:15px" }, `${title}(${list.length} 件)`), lookup),
-    h("div", {}, emailBox), rows,
-    h("div", { class: "row", style: "justify-content:flex-end;gap:8px;margin-top:10px;flex-wrap:wrap" }, sentBtn, draft));
+    h("div", { class: "row" }, h("h2", { style: "margin:0;flex:1;font-size:15px" }, `${title}(${list.length} 件・原語: ${origName})`), lookup),
+    status, rows,
+    h("div", { class: "row", style: "justify-content:flex-end;gap:8px;margin-top:10px;flex-wrap:wrap" }, sentBtn, draft),
+    panel);
 }
 
 // ── Guest Curator: list ─────────────────────────────────────────────────
