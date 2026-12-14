@@ -1068,7 +1068,7 @@ const xLen = (s) => [...s.replace(/https?:\/\/\S+/g, "x".repeat(23))].reduce((n,
 const LANG_COUNTRY = { ja: "JP", ko: "KR", de: "DE", fr: "FR", es: "ES", it: "IT", nl: "NL", sv: "SE", no: "NO", da: "DK", fi: "FI", pl: "PL", tr: "TR" };
 /** Country of the show; when the catalog has none, a language that maps to one country (ja → JP) stands in. */
 const countryOf = (e) => (/^[A-Za-z]{2}$/.test(e.country || "") ? e.country.toUpperCase() : (LANG_COUNTRY[e.language] || ""));
-const flagOf = (cc) => (/^[A-Za-z]{2}$/.test(cc || "") ? String.fromCodePoint(...[...cc.toUpperCase()].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65)) : "🌐");
+const flagEmoji = (cc) => (/^[A-Za-z]{2}$/.test(cc || "") ? String.fromCodePoint(...[...cc.toUpperCase()].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65)) : "🌐");
 const minutesOf = (e) => { const m = Math.round((e.duration || 0) / 60); return m >= 1 && m <= 240 ? m : 0; }; // feeds sometimes carry a wrong length: hide it
 const countryJa = (cc) => { try { return new Intl.DisplayNames(["ja"], { type: "region" }).of((cc || "").toUpperCase()) || ""; } catch { return ""; } };
 /** One featured episode per question group (the first reference episode). */
@@ -1081,7 +1081,7 @@ function aboutShow(e) {
  *  "threads" (full, link, 500 chars), "ig" (full, no link: Instagram captions cannot hold links). */
 function buildEpisodePost(e, tr, mode) {
   const url = epUrl(e), cc = countryOf(e);
-  const show = `📻 ${flagOf(cc)} ${e.podcast}${cc ? `(${countryJa(cc)})` : ""}`;
+  const show = `📻 ${flagEmoji(cc)} ${e.podcast}${cc ? `(${countryJa(cc)})` : ""}`;
   const credit = e.publisher ? `(画像: © ${e.publisher})` : "";
   const tags = "#Podmotto #podcast #ポッドキャスト";
   const L = [];
@@ -1188,7 +1188,7 @@ function episodeCard(e, dateLabel, art) {
   ctx.fillStyle = C_MUTE; ctx.font = `500 32px ${CARD_FONT}`; ctx.textAlign = "right"; ctx.fillText(dateLabel, 1016, 100); ctx.textAlign = "left";
   ctx.fillStyle = C_ORANGE; ctx.fillRect(64, 130, 72, 7);
   drawCover(ctx, art[e.image_url] || null, 110, 190, 860, 0);
-  ctx.font = `700 96px ${CARD_FONT}`; ctx.fillStyle = C_INK; ctx.fillText(flagOf(countryOf(e)), 64, 1170);
+  ctx.font = `700 96px ${CARD_FONT}`; ctx.fillStyle = C_INK; ctx.fillText(flagEmoji(countryOf(e)), 64, 1170);
   ctx.font = `700 62px ${CARD_FONT}`; ctx.fillStyle = C_GREEN; ctx.fillText(fitText(ctx, e.podcast || "", 700), 200, 1162);
   let x = 64;
   const chip = (t) => { ctx.font = `600 32px ${CARD_FONT}`; const w = ctx.measureText(t).width + 44; ctx.fillStyle = "#e9e6dc"; ctx.beginPath(); ctx.roundRect(x, 1210, w, 60, 30); ctx.fill(); ctx.fillStyle = C_INK; ctx.fillText(t, x + 22, 1251); x += w + 14; };
@@ -1219,7 +1219,7 @@ function letterCover(dg, vol, items) {
   ctx.fillStyle = C_INK; ctx.font = `700 70px ${CARD_FONT}`; ctx.fillText(`Vol.${vol}`, 72, 390);
   const fmt = (s) => s.slice(5).replace("-", ".");
   ctx.fillStyle = C_MUTE; ctx.font = `500 40px ${CARD_FONT}`; ctx.fillText(`${fmt(dg.from)} – ${fmt(dg.to)}`, 72, 460);
-  const flags = [...new Set(items.map((x) => flagOf(countryOf(x.e))))].slice(0, 10);
+  const flags = [...new Set(items.map((x) => flagEmoji(countryOf(x.e))))].slice(0, 10);
   ctx.font = `700 76px ${CARD_FONT}`; ctx.fillText(flags.join(" "), 72, 580);
   return c;
 }
