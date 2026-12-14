@@ -157,6 +157,7 @@
         <div class="row">
           <div><label>はじめ</label><input type="date" id="wkFrom"></div>
           <div><label>おわり</label><input type="date" id="wkTo"></div>
+          <div class="fit" style="width:110px"><label>号数(Vol.)</label><input type="number" id="wkVol" value="1" min="1"></div>
         </div>
         <label>今週のひとこと(日本語)</label><textarea id="wkIntroJa" style="min-height:60px" placeholder="例: 今週は、ヨーロッパの選挙から、流行語まで。"></textarea>
         <label>This week in a line (English)</label><textarea id="wkIntroEn" style="min-height:60px"></textarea>
@@ -1053,18 +1054,43 @@ function buildNewsletter(dg, ja, extra) {
 
 const xLen = (s) => [...s.replace(/https?:\/\/\S+/g, "x".repeat(23))].reduce((n, ch) => n + (ch.codePointAt(0) > 0x10ff ? 2 : 1), 0);
 
-function buildDaily(g, ja) {
-  const q = ja ? (g.question_ja || g.question_en) : (g.question_en || g.question_ja);
-  const e = (g.episodes || [])[0];
-  const L = [ja ? "今日の問い" : "Today's question", q];
-  if (e) L.push("", epLine(e, ja));
-  L.push("", ja ? "#Podmotto #ポッドキャスト" : "#Podmotto #podcast");
-  return L.join("\n");
+const LANG_COUNTRY = { ja: "JP", ko: "KR", de: "DE", fr: "FR", es: "ES", it: "IT", nl: "NL", sv: "SE", no: "NO", da: "DK", fi: "FI", pl: "PL", tr: "TR" };
+/** Country of the show; when the catalog has none, a language that maps to one country (ja → JP) stands in. */
+const countryOf = (e) => (/^[A-Za-z]{2}$/.test(e.country || "") ? e.country.toUpperCase() : (LANG_COUNTRY[e.language] || ""));
+const flagOf = (cc) => (/^[A-Za-z]{2}$/.test(cc || "") ? String.fromCodePoint(...[...cc.toUpperCase()].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65)) : "🌐");
+const minutesOf = (e) => { const m = Math.round((e.duration || 0) / 60); return m >= 1 && m <= 240 ? m : 0; }; // feeds sometimes carry a wrong length: hide it
+const countryJa = (cc) => { try { return new Intl.DisplayNames(["ja"], { type: "region" }).of((cc || "").toUpperCase()) || ""; } catch { return ""; } };
+/** One featured episode per question group (the first reference episode). */
+function featured(dg) { return groupDays(dg.days).map((g) => ({ g, e: (g.episodes || [])[0] })).filter((x) => x.e); }
+function aboutShow(e) {
+  const who = e.publisher ? `${e.publisher}の番組。` : "";
+  return (who + (e.note ? ` ${e.note}` : "")).trim() || "(番組の紹介を、ここに書く)";
 }
-function buildWeeklyPost(ja) {
-  return ja
-    ? `今週の Podmotto を note に公開しました。毎日の問い、ゲストキュレーター、おすすめのエピソード。\n${NOTE_URL}\n\n#Podmotto #ポッドキャスト`
-    : `This week on Podmotto: the daily questions, our Guest Curator and a few episodes worth your time.\n${SUBSTACK_URL}\n\n#Podmotto #podcast`;
+/** Japanese only; the episode first, the show below. Modes: "x" (compact, link, 280 weighted chars),
+ *  "threads" (full, link, 500 chars), "ig" (full, no link: Instagram captions cannot hold links). */
+function buildEpisodePost(e, tr, mode) {
+  const url = epUrl(e), cc = countryOf(e);
+  const show = `📻 ${flagOf(cc)} ${e.podcast}${cc ? `(${countryJa(cc)})` : ""}`;
+  const credit = e.publisher ? `(画像: © ${e.publisher})` : "";
+  const tags = "#Podmotto #podcast #ポッドキャスト";
+  const L = [];
+  if (mode === "x") L.push(`🎧 ${tr.title || e.title}`, url, "", show, tags);
+  else {
+    L.push(`🎧 ${tr.title || e.title}`, tr.gist || "(要約を、ここに書く)");
+    if (mode === "threads" && url) L.push(url);
+    L.push("", show, aboutShow(e), credit);
+    if (mode === "ig") L.push("", "リンクは、プロフィールのリンクから。");
+    L.push(tags);
+  }
+  return L.filter((x, i, a) => !(x === "" && (a[i - 1] === "" || i === 0))).join("\n");
+}
+function buildWeeklyPost(vol) {
+  return `Podmotto Letter Vol.${vol} を、note に公開しました。世界の声を、毎週木曜の夜にお届けします。\nhttps://note.com/podmotto\n#Podmotto #podcast #ポッドキャスト`;
+}
+async function translateJa(text) {
+  const t = (text || "").trim(); if (!t) return "";
+  const { data, error } = await db.functions.invoke("admin-translate", { body: { text: t.slice(0, 1100), targets: ["ja"] } });
+  return error ? "" : (data?.translations?.ja || "");
 }
 
 /** Minimal Markdown (#, ##, ###, "- ", **bold**, [text](url), bare URLs, ---) to HTML for rich-text paste. */
@@ -1090,10 +1116,11 @@ function mdToHtml(src) {
 }
 
 function draftBox(title, text, withCount, rich) {
-  const ta = h("textarea", { style: "min-height:" + (withCount ? "110px" : "380px") });
+  // withCount: true = X weighted count (280); a number = plain character limit; false = none
+  const ta = h("textarea", { style: "min-height:" + (withCount ? "140px" : "380px") });
   ta.value = text;
   const info = h("span", { class: "hint" }, "");
-  const upd = () => { if (withCount) info.textContent = `X: ${xLen(ta.value)} / 280`; };
+  const upd = () => { if (withCount === true) info.textContent = `X: ${xLen(ta.value)} / 280`; else if (withCount) info.textContent = `${[...ta.value].length} / ${withCount}`; };
   ta.addEventListener("input", upd); upd();
   const copy = h("button", { onclick: async () => { await navigator.clipboard.writeText(ta.value); toast("コピーしました。"); } }, "コピー");
   const btns = [h("span", { class: "fit" }, copy)];
@@ -1141,53 +1168,48 @@ function drawCover(ctx, img, x, y, sz, r) {
   else { ctx.fillStyle = "#e3e5ea"; ctx.fillRect(x, y, sz, sz); }
   ctx.restore();
 }
-/** 1080x1350 (Instagram 4:5; fine on X): one day's question with its first three covers. */
-function dayCard(g, ja, art) {
+/** 1080x1350 (Instagram 4:5): one featured episode. The artwork is shown as provided (square, not
+ *  altered, nothing drawn over it); only language-neutral text: date, flag, show name, country code, minutes, credit. */
+function episodeCard(e, dateLabel, art) {
   const c = mkCanvas(1080, 1350), ctx = c.getContext("2d");
-  ctx.fillStyle = C_BG; ctx.fillRect(0, 0, 1080, 1350);
-  ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = C_BG; ctx.fillRect(0, 0, 1080, 1350); ctx.textBaseline = "alphabetic";
   ctx.fillStyle = C_GREEN; ctx.font = `700 46px ${CARD_FONT}`; ctx.fillText("Podmotto", 64, 100);
-  ctx.fillStyle = C_MUTE; ctx.font = `500 30px ${CARD_FONT}`; ctx.textAlign = "right";
-  ctx.fillText(rangeLabel(g, ja), 1016, 100); ctx.textAlign = "left";
+  ctx.fillStyle = C_MUTE; ctx.font = `500 32px ${CARD_FONT}`; ctx.textAlign = "right"; ctx.fillText(dateLabel, 1016, 100); ctx.textAlign = "left";
   ctx.fillStyle = C_ORANGE; ctx.fillRect(64, 130, 72, 7);
-  ctx.font = `700 30px ${CARD_FONT}`; ctx.fillText(ja ? "今日の問い" : "TODAY'S QUESTION", 64, 210);
-  const q = ja ? (g.question_ja || g.question_en) : (g.question_en || g.question_ja);
-  // Biggest type that fits in 5 lines, then centred in the space above the covers.
-  let size = 96, lines = [];
-  for (const sz of [96, 84, 72, 64, 56]) {
-    size = sz; ctx.font = `700 ${sz}px ${CARD_FONT}`; lines = wrapLines(ctx, q, 950, ja);
-    if (lines.length <= (sz >= 84 ? 4 : 5)) break;
-  }
-  lines = lines.slice(0, 6);
-  const lineH = size * 1.36, top = 250 + (560 - lines.length * lineH) / 2;
-  ctx.fillStyle = C_INK; ctx.font = `700 ${size}px ${CARD_FONT}`;
-  lines.forEach((ln, i) => ctx.fillText(ln, 64, top + size + i * lineH));
-  const eps = (g.episodes || []).slice(0, 3);
-  eps.forEach((e, i) => {
-    const x = 60 + i * 330;
-    drawCover(ctx, art[e.image_url] || null, x, 830, 300, 28);
-    ctx.fillStyle = C_MUTE; ctx.font = `500 25px ${CARD_FONT}`;
-    ctx.fillText(fitText(ctx, e.podcast || "", 300), x, 1180);
-  });
-  ctx.fillStyle = C_GREEN; ctx.beginPath(); ctx.roundRect(64, 1226, 952, 86, 22); ctx.fill();
-  ctx.fillStyle = "#fff"; ctx.font = `600 32px ${CARD_FONT}`; ctx.textAlign = "center";
-  ctx.fillText(ja ? "世界のポッドキャストを、あなたの言葉で。" : "The world's podcasts, in your language.", 540, 1282);
-  ctx.textAlign = "left";
+  drawCover(ctx, art[e.image_url] || null, 110, 190, 860, 0);
+  ctx.font = `700 96px ${CARD_FONT}`; ctx.fillStyle = C_INK; ctx.fillText(flagOf(countryOf(e)), 64, 1170);
+  ctx.font = `700 62px ${CARD_FONT}`; ctx.fillStyle = C_GREEN; ctx.fillText(fitText(ctx, e.podcast || "", 700), 200, 1162);
+  let x = 64;
+  const chip = (t) => { ctx.font = `600 32px ${CARD_FONT}`; const w = ctx.measureText(t).width + 44; ctx.fillStyle = "#e9e6dc"; ctx.beginPath(); ctx.roundRect(x, 1210, w, 60, 30); ctx.fill(); ctx.fillStyle = C_INK; ctx.fillText(t, x + 22, 1251); x += w + 14; };
+  if (countryOf(e)) chip(countryOf(e));
+  if (minutesOf(e)) chip(`${minutesOf(e)} min`);
+  if (e.publisher) { ctx.fillStyle = C_MUTE; ctx.font = `500 26px ${CARD_FONT}`; ctx.fillText(fitText(ctx, `© ${e.publisher}`, 950), 64, 1325); }
   return c;
 }
-/** 1280x670 cover for the newsletter header (note / Substack). */
-function coverCard(dg, ja, art) {
+function appCard() {
+  const c = mkCanvas(1080, 1350), ctx = c.getContext("2d");
+  ctx.fillStyle = C_BG; ctx.fillRect(0, 0, 1080, 1350);
+  ctx.fillStyle = C_GREEN; ctx.font = `700 46px ${CARD_FONT}`; ctx.fillText("Podmotto", 64, 100);
+  ctx.fillStyle = C_ORANGE; ctx.fillRect(64, 130, 72, 7);
+  ctx.fillStyle = C_GREEN; ctx.beginPath(); ctx.roundRect(64, 300, 952, 720, 40); ctx.fill();
+  ctx.fillStyle = "#fff"; ctx.textAlign = "center";
+  ctx.font = `700 110px ${CARD_FONT}`; ctx.fillText("Podmotto", 540, 600);
+  ctx.font = `600 54px ${CARD_FONT}`; ctx.fillText("App Store", 540, 730);
+  ctx.font = `500 40px ${CARD_FONT}`; ctx.fillText("podmotto.github.io", 540, 830); ctx.textAlign = "left";
+  return c;
+}
+/** 1280x670 header for the letter: no artwork, only the brand, the volume, the dates and the flags of the week. */
+function letterCover(dg, vol, items) {
   const c = mkCanvas(1280, 670), ctx = c.getContext("2d");
   ctx.fillStyle = C_BG; ctx.fillRect(0, 0, 1280, 670);
-  ctx.fillStyle = C_GREEN; ctx.font = `700 44px ${CARD_FONT}`; ctx.fillText("Podmotto", 72, 110);
-  ctx.fillStyle = C_ORANGE; ctx.fillRect(72, 140, 72, 7);
-  ctx.fillStyle = C_INK; ctx.font = `700 78px ${CARD_FONT}`;
-  (ja ? ["今週の", "Podmotto"] : ["This week on", "Podmotto"]).forEach((ln, i) => ctx.fillText(ln, 72, 290 + i * 100));
-  const f = ja ? fmtJa : fmtEn;
-  ctx.fillStyle = C_MUTE; ctx.font = `500 34px ${CARD_FONT}`;
-  ctx.fillText(`${f(dg.from)}${ja ? "〜" : " – "}${f(dg.to)}`, 72, 520);
-  const covers = groupDays(dg.days).map((g) => (g.episodes || [])[0]).filter(Boolean).slice(0, 6);
-  covers.forEach((e, i) => drawCover(ctx, art[e.image_url] || null, 700 + (i % 3) * 190, 120 + Math.floor(i / 3) * 210, 170, 22));
+  ctx.fillStyle = C_GREEN; ctx.fillRect(0, 0, 1280, 18);
+  ctx.fillStyle = C_ORANGE; ctx.fillRect(72, 150, 72, 7);
+  ctx.fillStyle = C_GREEN; ctx.font = `700 110px ${CARD_FONT}`; ctx.fillText("Podmotto Letter", 72, 290);
+  ctx.fillStyle = C_INK; ctx.font = `700 70px ${CARD_FONT}`; ctx.fillText(`Vol.${vol}`, 72, 390);
+  const fmt = (s) => s.slice(5).replace("-", ".");
+  ctx.fillStyle = C_MUTE; ctx.font = `500 40px ${CARD_FONT}`; ctx.fillText(`${fmt(dg.from)} – ${fmt(dg.to)}`, 72, 460);
+  const flags = [...new Set(items.map((x) => flagOf(countryOf(x.e))))].slice(0, 10);
+  ctx.font = `700 76px ${CARD_FONT}`; ctx.fillText(flags.join(" "), 72, 580);
   return c;
 }
 async function loadArt(urls) {
@@ -1207,19 +1229,16 @@ function cardTile(canvas, name) {
   canvas.style.cssText = "width:100%;border:1px solid var(--line);border-radius:8px;background:#fff";
   return h("div", { style: "width:230px" }, canvas, h("div", { class: "row", style: "margin-top:4px" }, h("span", { class: "hint", style: "flex:1;word-break:break-all" }, name), a));
 }
-async function buildCards(dg, box) {
+async function buildCards(dg, box, vol) {
   box.replaceChildren(h("p", { class: "hint" }, "画像を作っています…"));
+  const items = featured(dg);
   let art;
-  try {
-    const urls = []; for (const g of groupDays(dg.days)) for (const e of (g.episodes || []).slice(0, 3)) urls.push(e.image_url);
-    art = await loadArt(urls);
-  } catch (e) { return box.replaceChildren(h("p", { class: "hint" }, "画像を取れませんでした: " + (e.message || e))); }
+  try { art = await loadArt(items.map((x) => x.e.image_url)); }
+  catch (e) { return box.replaceChildren(h("p", { class: "hint" }, "画像を取れませんでした: " + (e.message || e))); }
   const wrap = h("div", { style: "display:flex;flex-wrap:wrap;gap:14px" });
-  for (const ja of [true, false]) {
-    const tag = ja ? "ja" : "en";
-    wrap.append(cardTile(coverCard(dg, ja, art), `podmotto_cover_${dg.to}_${tag}.png`));
-    for (const g of groupDays(dg.days)) wrap.append(cardTile(dayCard(g, ja, art), `podmotto_day_${g.from}_${tag}.png`));
-  }
+  wrap.append(cardTile(letterCover(dg, vol, items), `podmotto_letter_vol${vol}_cover.png`));
+  for (const { g, e } of items) wrap.append(cardTile(episodeCard(e, g.from.slice(5).replace("-", "."), art), `podmotto_episode_${g.from}_${e.code || "x"}.png`));
+  wrap.append(cardTile(appCard(), "podmotto_app.png"));
   box.replaceChildren(wrap);
 }
 
@@ -1236,19 +1255,27 @@ async function buildWeekly() {
   out.append(h("div", { class: "card" }, h("h2", {}, "ニュースレター"),
     draftBox("日本語(note)", buildNewsletter(data, true, extraJa), false, true),
     draftBox("English (Substack)", buildNewsletter(data, false, extraEn), false, true)));
+  const vol = $("wkVol").value || "1";
   const imgBox = h("div");
-  out.append(h("div", { class: "card" }, h("h2", {}, "画像(カバー、毎日の問いのカード)"),
-    h("p", { class: "hint" }, "ニュースレターの先頭と、SNS の投稿に使う画像です(日本語、英語)。ニュースレターには、保存した画像を、手で入れてください。"),
-    h("p", {}, h("button", { class: "primary", onclick: () => buildCards(data, imgBox) }, "画像を作る")), imgBox));
-  const sns = h("div", { class: "card" }, h("h2", {}, "SNS の投稿(X / Instagram)"),
-    h("p", { class: "hint" }, "Instagram は、投稿の文章に、リンクが貼れません。リンクの行を、外して、「プロフィールのリンクから」と書いてください。"));
-  for (const g of groupDays(data.days)) {
-    sns.append(h("h3", { style: "font-size:14px;margin:14px 0 6px" }, `${rangeLabel(g, true)}`),
-      draftBox("日本語", buildDaily(g, true), true), draftBox("English", buildDaily(g, false), true));
+  out.append(h("div", { class: "card" }, h("h2", {}, "画像(言語に依存しない)"),
+    h("p", { class: "hint" }, "画像に入る言葉は、「Podmotto」、番組名、国旗、国のコード、長さ(min)、日付、発行元の名前(©)だけです。カバー画像は、提供元のものを、そのまま(加工せず、上に何も重ねず)使います。複数のカバーを並べる画像は、作りません。1 枚目: 各エピソードのカード。最後: アプリの案内。"),
+    h("p", {}, h("button", { class: "primary", onclick: () => buildCards(data, imgBox, vol) }, "画像を作る")), imgBox));
+  const sns = h("div", { class: "card" }, h("h2", {}, "SNS の投稿(日本語のみ。読者の言語へは、各 SNS の翻訳機能)"),
+    h("p", { class: "hint" }, "エピソードを紹介し、その下に番組の紹介を入れます。題名と要約は、AI の翻訳の下書きです。内容を確認して、短く直してください(説明文を、そのまま載せない)。X は短い形(題名、リンク、番組名)。要約と番組の紹介は、Threads と Instagram に入れます。Instagram は、リンクが貼れないので、プロフィールのリンクに誘導します。"));
+  out.append(sns);
+  for (const { g, e } of featured(data)) {
+    const blk = h("div", { style: "margin-bottom:22px" }, h("h3", { style: "font-size:14px;margin:14px 0 6px" }, `${rangeLabel(g, true)} · ${e.podcast}`), h("p", { class: "hint" }, "題名と要約を、翻訳中…"));
+    sns.append(blk);
+    Promise.all([translateJa(e.title), translateJa((e.description || "").slice(0, 300))]).then(([title, gist]) => {
+      const tr = { title, gist };
+      blk.replaceChildren(h("h3", { style: "font-size:14px;margin:14px 0 6px" }, `${rangeLabel(g, true)} · ${e.podcast}`),
+        draftBox("X(短い形。リンクあり)", buildEpisodePost(e, tr, "x"), true),
+        draftBox("Threads(リンクあり)", buildEpisodePost(e, tr, "threads"), 500),
+        draftBox("Instagram のキャプション(リンクなし)", buildEpisodePost(e, tr, "ig"), 2200));
+    });
   }
   sns.append(h("h3", { style: "font-size:14px;margin:14px 0 6px" }, "号の公開のお知らせ(木曜の夜)"),
-    draftBox("日本語", buildWeeklyPost(true), true), draftBox("English", buildWeeklyPost(false), true));
-  out.append(sns);
+    draftBox("X / Threads / Instagram", buildWeeklyPost(vol), true));
   toast("下書きを作りました。");
 }
 (function initWeekly() {
