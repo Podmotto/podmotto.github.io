@@ -61,6 +61,7 @@
     <div class="tabs">
       <button data-tab="curiosity" class="on">今日の好奇心(承認)</button>
       <button data-tab="comments">感想</button>
+      <button data-tab="weekly">週刊(note / Substack / SNS)</button>
       <button data-tab="curator">Guest Curator</button>
       <button data-tab="settings">設定</button>
     </div>
@@ -148,6 +149,24 @@
       </div>
     </div>
 
+    <!-- Weekly newsletter / SNS drafts -->
+    <div id="tab-weekly" hidden>
+      <div class="card">
+        <h2>週刊の下書き(note / Substack / SNS)</h2>
+        <p class="hint" style="margin:0 0 10px">日付の範囲を選ぶと、Today's Curiosity の問い(その日に出ていたもの)、ゲストキュレーター、エピソードのリンクから、日本語(note)と英語(Substack)の下書き、SNS の投稿を作ります。下書きは、自由に編集できます。「下書きを作る」を押し直すと、上書きされます。投稿は、手作業です(note、Substack は、公式の投稿 API がありません)。</p>
+        <div class="row">
+          <div><label>はじめ</label><input type="date" id="wkFrom"></div>
+          <div><label>おわり</label><input type="date" id="wkTo"></div>
+        </div>
+        <label>今週のひとこと(日本語)</label><textarea id="wkIntroJa" style="min-height:60px" placeholder="例: 今週は、ヨーロッパの選挙から、流行語まで。"></textarea>
+        <label>This week in a line (English)</label><textarea id="wkIntroEn" style="min-height:60px"></textarea>
+        <label>ピックアップ(日本語。1 本ずつ、1 行に 1 つ。リンクを含める)</label><textarea id="wkPickJa" style="min-height:70px" placeholder="「題名」(番組名) https://podmotto.github.io/e/?コード — ひとこと"></textarea>
+        <label>Pick-ups (English, one per line, with the link)</label><textarea id="wkPickEn" style="min-height:70px"></textarea>
+        <p><button id="wkBuild" class="primary">下書きを作る</button></p>
+      </div>
+      <div id="wkOut"></div>
+    </div>
+
     <!-- Settings -->
     <div id="tab-settings" hidden>
       <div class="card">
@@ -226,7 +245,7 @@ $("logout").onclick = async () => { await db.auth.signOut(); showLogin(); };
 
 document.querySelectorAll(".tabs button").forEach((b) => (b.onclick = () => {
   document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
-  for (const t of ["curiosity", "comments", "curator", "settings"]) $("tab-" + t).hidden = b.dataset.tab !== t;
+  for (const t of ["curiosity", "comments", "weekly", "curator", "settings"]) $("tab-" + t).hidden = b.dataset.tab !== t;
   if (b.dataset.tab === "comments") loadComments();
 }));
 
@@ -961,6 +980,129 @@ $("saveBlocklist").onclick = async () => {
   if (error) return toast("保存できませんでした: " + error.message, true);
   toast(`保存しました(${words.length} 語)。`); loadBlocklist();
 };
+
+// ── Weekly newsletter / SNS drafts ─────────────────────────────────────
+const SITE = "https://podmotto.github.io";
+const NOTE_URL = "https://note.com/podmotto";
+const SUBSTACK_URL = "https://podmotto.substack.com/";
+const APP_URL = "https://apps.apple.com/app/id6792033895";
+const epUrl = (e) => (e && e.code ? `${SITE}/e/?${e.code}` : "");
+const parseYmd = (s) => new Date(s + "T00:00:00");
+const fmtJa = (s) => { const d = parseYmd(s); return `${d.getMonth() + 1}/${d.getDate()}(${"日月火水木金土"[d.getDay()]})`; };
+const fmtEn = (s) => parseYmd(s).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const clip = (s, n) => { s = (s || "").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+
+/** Merge consecutive days that showed the same question (a theme runs until the next one). */
+function groupDays(days) {
+  const out = [];
+  for (const d of days) {
+    const last = out[out.length - 1];
+    if (last && last.source === d.source && last.question_ja === d.question_ja && last.question_en === d.question_en) last.to = d.date;
+    else out.push({ ...d, from: d.date, to: d.date });
+  }
+  return out.filter((g) => g.source !== "none" && (g.question_ja || g.question_en));
+}
+function epLine(e, ja) {
+  const q = ja ? ["「", "」"] : ["“", "”"];
+  return `${q[0]}${clip(e.title, 60)}${q[1]} (${clip(e.podcast, 40)}) ${epUrl(e)}`.trim();
+}
+function rangeLabel(g, ja) {
+  const f = ja ? fmtJa : fmtEn;
+  return g.from === g.to ? f(g.from) : `${f(g.from)}${ja ? "〜" : " – "}${f(g.to)}`;
+}
+
+function buildNewsletter(dg, ja, extra) {
+  const f = ja ? fmtJa : fmtEn;
+  const L = [];
+  L.push(ja ? `# 今週の Podmotto(${f(dg.from)}〜${f(dg.to)})` : `# This week on Podmotto (${f(dg.from)} – ${f(dg.to)})`);
+  if (extra.intro.trim()) L.push("", extra.intro.trim());
+  L.push("", ja ? "## 今週の問い" : "## This week's questions");
+  for (const g of groupDays(dg.days)) {
+    const q = ja ? (g.question_ja || g.question_en) : (g.question_en || g.question_ja);
+    L.push("", `### ${rangeLabel(g, ja)}  ${q}`);
+    const eps = (g.episodes || []).slice(0, 3);
+    if (eps.length) L.push(...eps.map((e) => `- ${epLine(e, ja)}`));
+    else if (g.source === "manual") L.push(ja ? "(この日のエピソードは、アプリの Editorial でご覧ください)" : "(See this day's episodes in the app's Editorial tab.)");
+  }
+  const c = dg.curator;
+  if (c) {
+    L.push("", ja ? "## 今週のゲストキュレーター" : "## Guest Curator");
+    L.push("", `**${c.name}**${c.theme_title ? " — " + c.theme_title : ""}`);
+    if (c.theme_note) L.push("", c.theme_note);
+    else if (c.bio) L.push("", c.bio);
+    L.push(...(c.episodes || []).slice(0, 3).map((e) => `- ${epLine(e, ja)}`));
+  }
+  if (extra.pick.trim()) {
+    L.push("", ja ? "## ピックアップ" : "## Pick-ups", "", ...extra.pick.trim().split("\n").filter(Boolean).map((x) => `- ${x.replace(/^[-・]\s*/, "")}`));
+  }
+  L.push("", ja ? "## Podmotto を使ってみる" : "## Try Podmotto", "",
+    ja ? `世界のポッドキャストを、あなたの言葉で。App Store: ${APP_URL}` : `The world's podcasts, in your language. App Store: ${APP_URL}`);
+  L.push("", "---", "",
+    ja ? `配信者のみなさまへ: Podmotto は、みなさんの音声を、配信元から、そのまま再生します。読み上げの有効化や、リスナーからの感想の受け取りは、こちらから: ${SITE}/ja/optin.html`
+       : `To podcast creators: Podmotto plays your original audio straight from your own hosting. To enable high-quality voice for your show, or to receive listener messages, see: ${SITE}/optin.html`);
+  return L.join("\n");
+}
+
+const xLen = (s) => [...s.replace(/https?:\/\/\S+/g, "x".repeat(23))].reduce((n, ch) => n + (ch.codePointAt(0) > 0x10ff ? 2 : 1), 0);
+
+function buildDaily(g, ja) {
+  const q = ja ? (g.question_ja || g.question_en) : (g.question_en || g.question_ja);
+  const e = (g.episodes || [])[0];
+  const L = [ja ? "今日の問い" : "Today's question", q];
+  if (e) L.push("", epLine(e, ja));
+  L.push("", ja ? "#Podmotto #ポッドキャスト" : "#Podmotto #podcast");
+  return L.join("\n");
+}
+function buildWeeklyPost(ja) {
+  return ja
+    ? `今週の Podmotto を note に公開しました。毎日の問い、ゲストキュレーター、おすすめのエピソード。\n${NOTE_URL}\n\n#Podmotto #ポッドキャスト`
+    : `This week on Podmotto: the daily questions, our Guest Curator and a few episodes worth your time.\n${SUBSTACK_URL}\n\n#Podmotto #podcast`;
+}
+
+function draftBox(title, text, withCount) {
+  const ta = h("textarea", { style: "min-height:" + (withCount ? "110px" : "380px") });
+  ta.value = text;
+  const info = h("span", { class: "hint" }, "");
+  const upd = () => { if (withCount) info.textContent = `X: ${xLen(ta.value)} / 280`; };
+  ta.addEventListener("input", upd); upd();
+  const copy = h("button", { onclick: async () => { await navigator.clipboard.writeText(ta.value); toast("コピーしました。"); } }, "コピー");
+  return h("div", { style: "margin-bottom:14px" },
+    h("div", { class: "row" }, h("b", { style: "flex:1" }, title), info, h("span", { class: "fit" }, copy)), ta);
+}
+
+async function buildWeekly() {
+  const from = $("wkFrom").value, to = $("wkTo").value;
+  if (!from || !to) return toast("日付の範囲を入れてください。", true);
+  $("wkBuild").disabled = true;
+  const { data, error } = await db.rpc("admin_weekly_digest", { p_from: from, p_to: to });
+  $("wkBuild").disabled = false;
+  if (error) return toast("作れませんでした: " + error.message, true);
+  const out = $("wkOut"); out.replaceChildren();
+  const extraJa = { intro: $("wkIntroJa").value, pick: $("wkPickJa").value };
+  const extraEn = { intro: $("wkIntroEn").value, pick: $("wkPickEn").value };
+  out.append(h("div", { class: "card" }, h("h2", {}, "ニュースレター"),
+    draftBox("日本語(note)", buildNewsletter(data, true, extraJa), false),
+    draftBox("English (Substack)", buildNewsletter(data, false, extraEn), false)));
+  const sns = h("div", { class: "card" }, h("h2", {}, "SNS の投稿(X / Instagram)"),
+    h("p", { class: "hint" }, "Instagram は、投稿の文章に、リンクが貼れません。リンクの行を、外して、「プロフィールのリンクから」と書いてください。"));
+  for (const g of groupDays(data.days)) {
+    sns.append(h("h3", { style: "font-size:14px;margin:14px 0 6px" }, `${rangeLabel(g, true)}`),
+      draftBox("日本語", buildDaily(g, true), true), draftBox("English", buildDaily(g, false), true));
+  }
+  sns.append(h("h3", { style: "font-size:14px;margin:14px 0 6px" }, "号の公開のお知らせ(木曜の夜)"),
+    draftBox("日本語", buildWeeklyPost(true), true), draftBox("English", buildWeeklyPost(false), true));
+  out.append(sns);
+  toast("下書きを作りました。");
+}
+(function initWeekly() {
+  // Default range: the Friday-to-Thursday week ending on the next Thursday (issue day).
+  const t = new Date(); while (t.getDay() !== 4) t.setDate(t.getDate() + 1);
+  const f = new Date(t); f.setDate(f.getDate() - 6);
+  $("wkFrom").value = ymd(f); $("wkTo").value = ymd(t);
+  $("wkBuild").onclick = buildWeekly;
+})();
+
 
 boot();
 </script>
