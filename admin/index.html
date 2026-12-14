@@ -62,6 +62,7 @@
       <button data-tab="curiosity" class="on">今日の好奇心(承認)</button>
       <button data-tab="comments">感想</button>
       <button data-tab="weekly">週刊(note / Substack / SNS)</button>
+      <button data-tab="metrics">実績・収支</button>
       <button data-tab="curator">Guest Curator</button>
       <button data-tab="settings">設定</button>
     </div>
@@ -168,6 +169,15 @@
       <div id="wkOut"></div>
     </div>
 
+    <!-- Metrics / rough P&L -->
+    <div id="tab-metrics" hidden>
+      <div class="card">
+        <div class="row"><h2 style="flex:1;margin:0">実績・収支(概算)</h2><span class="fit"><button id="mxReload">更新</button></span></div>
+        <p class="hint" style="margin:6px 0 0">データベースの実績から、概算で、出しています。テスト用のアカウント(管理者と、下の一覧で「テスト」にしたもの)は、除いています。売上は、ストアの手数料と税を引いた、目安です。正確な売上は、App Store Connect の「売上とトレンド」で確認してください。<span id="mxStamp"></span></p>
+      </div>
+      <div id="mxBody"></div>
+    </div>
+
     <!-- Settings -->
     <div id="tab-settings" hidden>
       <div class="card">
@@ -246,8 +256,9 @@ $("logout").onclick = async () => { await db.auth.signOut(); showLogin(); };
 
 document.querySelectorAll(".tabs button").forEach((b) => (b.onclick = () => {
   document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
-  for (const t of ["curiosity", "comments", "weekly", "curator", "settings"]) $("tab-" + t).hidden = b.dataset.tab !== t;
+  for (const t of ["curiosity", "comments", "weekly", "metrics", "curator", "settings"]) $("tab-" + t).hidden = b.dataset.tab !== t;
   if (b.dataset.tab === "comments") loadComments();
+  if (b.dataset.tab === "metrics") loadMetrics();
 }));
 
 
@@ -1286,6 +1297,152 @@ async function buildWeekly() {
   $("wkBuild").onclick = buildWeekly;
 })();
 
+
+// ── Metrics / rough P&L ────────────────────────────────────────────────
+const MX_DEFAULTS = {
+  price: 900, ticket: 1000, fx: 150, fee: 15, tax: 10,          // store price (JPY), exchange rate, store fee %, consumption tax %
+  ttsPerHour: 0.68, mtPerHour: 0.13, fixed: 25,                    // $ per audio hour (TTS), $ per audio hour (transcribe + translate), $ per month fixed
+  conv: 4, hSub: 4.7, hFree: 0.5, ads: 0.05, budget: 100,          // simulation
+  selfPerHour: 0.27, serverCost: 20, serverHours: 1500,
+};
+const mxGet = () => { try { return { ...MX_DEFAULTS, ...JSON.parse(localStorage.getItem("mxParams") || "{}") }; } catch { return { ...MX_DEFAULTS }; } };
+const mxSave = (o) => localStorage.setItem("mxParams", JSON.stringify(o));
+const usd = (n) => (n < 0 ? "−$" : "$") + Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: 0 });
+const yen = (n, fx) => "¥" + Math.round(Math.abs(n) * fx).toLocaleString("ja-JP");
+const num = (n, d = 0) => Number(n).toLocaleString("ja-JP", { maximumFractionDigits: d });
+
+function kpi(label, value, sub) {
+  return h("div", { style: "flex:1;min-width:150px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 14px" },
+    h("div", { class: "hint", style: "margin:0" }, label), h("div", { style: "font-size:26px;font-weight:700;line-height:1.3" }, value),
+    h("div", { class: "hint", style: "margin:0" }, sub || ""));
+}
+function barChart(data, color = "#2d6a4f") {
+  const W = 840, H = 90, n = data.length, max = Math.max(1, ...data.map((d) => d.n)), bw = W / n;
+  const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H + 18}`); svg.style.cssText = "width:100%;max-width:840px";
+  data.forEach((d, i) => {
+    const r = document.createElementNS(ns, "rect"), bh = (d.n / max) * H;
+    r.setAttribute("x", i * bw + 2); r.setAttribute("y", H - bh); r.setAttribute("width", bw - 4); r.setAttribute("height", Math.max(bh, d.n ? 2 : 0)); r.setAttribute("fill", color);
+    const t = document.createElementNS(ns, "title"); t.textContent = `${d.d}: ${d.n}`; r.append(t); svg.append(r);
+    if (i % 7 === 0) { const tx = document.createElementNS(ns, "text"); tx.setAttribute("x", i * bw); tx.setAttribute("y", H + 14); tx.setAttribute("font-size", "11"); tx.setAttribute("fill", "#6b6f7a"); tx.textContent = d.d.slice(5); svg.append(tx); }
+  });
+  return svg;
+}
+function field(label, key, P, step) {
+  const i = h("input", { type: "number", step: step || "any", value: P[key], style: "width:100%" });
+  i.addEventListener("change", () => { const v = parseFloat(i.value); if (!isNaN(v)) { P[key] = v; mxSave(P); renderMetrics(); } });
+  return h("div", { style: "flex:1;min-width:120px" }, h("label", {}, label), i);
+}
+
+/** Monthly profit of N users at a conversion rate, for three modes. */
+function simulate(N, P) {
+  const c = P.conv / 100, S = N * c, F = N - S;
+  const netSub = (P.price / (1 + P.tax / 100)) * (1 - P.fee / 100) / P.fx;
+  const netTk = (P.ticket / (1 + P.tax / 100)) * (1 - P.fee / 100) / P.fx;
+  const rev = S * (netSub + 0.05 * netTk) + F * P.ads;
+  const azure = P.ttsPerHour + P.mtPerHour;
+  const hSub = S * P.hSub, hFree = F * P.hFree;
+  const costCap = (hSub) * azure + Math.min(hFree * azure, P.budget) + P.fixed;
+  const costAll = (hSub + hFree) * azure + P.fixed;
+  const H = hSub + hFree;
+  const costSelf = H * P.selfPerHour + Math.ceil(H / P.serverHours) * P.serverCost + P.fixed;
+  return { rev, capProfit: rev - costCap, allProfit: rev - costAll, selfProfit: rev - costSelf };
+}
+
+let mxData = null;
+async function loadMetrics() {
+  $("mxBody").replaceChildren(h("p", { class: "hint" }, "読み込み中…"));
+  const { data, error } = await db.rpc("admin_metrics");
+  if (error) return $("mxBody").replaceChildren(h("p", { class: "hint" }, "取得できませんでした: " + error.message));
+  mxData = data; renderMetrics();
+}
+$("mxReload").onclick = loadMetrics;
+
+function renderMetrics() {
+  if (!mxData) return;
+  const m = mxData, P = mxGet(), body = $("mxBody"); body.replaceChildren();
+  $("mxStamp").textContent = ` (${new Date(m.generated_at).toLocaleString("ja-JP")} 時点)`;
+  const netSub = (P.price / (1 + P.tax / 100)) * (1 - P.fee / 100) / P.fx;
+  const netTk = (P.ticket / (1 + P.tax / 100)) * (1 - P.fee / 100) / P.fx;
+  const thisM = (m.usage_by_month || [])[0] || { hours_ex_admin: 0, users_ex_admin: 0, period: "" };
+  const subs = m.subscribers.active_ex_admin;
+  const mau = m.active.mau;
+  const conv = mau ? (subs / mau) * 100 : 0;
+  const rev = subs * netSub + m.packs.this_month * netTk;
+  const cost = thisM.hours_ex_admin * (P.ttsPerHour + P.mtPerHour) + P.fixed;
+
+  // 1) KPI
+  body.append(h("div", { class: "card" }, h("h2", {}, "利用者"),
+    h("div", { style: "display:flex;gap:10px;flex-wrap:wrap" },
+      kpi("総ユーザー", num(m.users.total), `匿名 ${num(m.users.anonymous)} / ログイン ${num(m.users.signed_in)}`),
+      kpi("新規(7 日 / 30 日)", `${num(m.users.signups_7d)} / ${num(m.users.signups_30d)}`, "アカウント作成数"),
+      kpi("月間アクティブ(30 日)", num(mau), `前の 30 日: ${num(m.active.mau_prev)} / 週: ${num(m.active.wau)}`),
+      kpi("有料会員(テスト除く)", num(subs), `転換率(会員 ÷ 月間アクティブ): ${conv.toFixed(1)}%`)),
+    h("div", { class: "hint", style: "margin:12px 0 4px" }, "新規ユーザー(日ごと、直近 30 日)"), barChart(m.signups_daily),
+    h("div", { class: "hint", style: "margin-top:10px" }, `「アクティブ」は、聴いた(進捗)、お気に入り、ノート、ライブラリへの追加、無料枠の利用、感想の送信、のいずれかがあった人。匿名ユーザーを含みます。 カタログ: 番組 ${num(m.catalog.podcasts)} / エピソード ${num(m.catalog.episodes)}`)));
+
+  // 2) Rough P&L
+  const profit = rev - cost;
+  body.append(h("div", { class: "card" }, h("h2", {}, `今月の収支(概算) ${thisM.period ? thisM.period.slice(0, 7) : ""}`),
+    h("div", { style: "display:flex;gap:10px;flex-wrap:wrap" },
+      kpi("収入(目安)", usd(rev), `${yen(rev, P.fx)} ・ 月額 ${num(subs)} 人 + チケット ${num(m.packs.this_month)} 件`),
+      kpi("コスト(目安)", usd(cost), `音声 ${num(thisM.hours_ex_admin, 1)} 時間 × $${(P.ttsPerHour + P.mtPerHour).toFixed(2)} + 固定費 $${P.fixed}`),
+      kpi("収支(目安)", usd(profit), yen(profit, P.fx))),
+    h("p", { class: "hint", style: "margin:10px 0 0" }, `音声の時間: 今月 ${num(thisM.hours_ex_admin, 1)} 時間・${num(thisM.users_ex_admin)} 人(テスト除く)。1 人あたり ${thisM.users_ex_admin ? num(thisM.hours_ex_admin / thisM.users_ex_admin, 2) : "—"} 時間。アプリ内の無料枠の予算の記録: $${num(m.tts_quota?.spent_usd || 0, 2)} / $${num(m.tts_quota?.monthly_budget_usd || 0)}。`),
+    h("p", { class: "hint", style: "margin:4px 0 0" }, "有料会員は、アプリが自己申告で書き込む記録(サーバーでの検証は、まだ)なので、Sandbox や TestFlight の購入が、混ざることがあります。下の一覧で、テストのものに印を付けてください。")));
+
+  // 3) Self-hosting trigger
+  const goal = 100, pct = Math.min(100, (thisM.hours_ex_admin / goal) * 100);
+  body.append(h("div", { class: "card" }, h("h2", {}, "自前 TTS へ移る目安: 月 100 時間"),
+    h("div", { style: "background:#e9e6dc;border-radius:999px;height:14px;overflow:hidden;max-width:560px" }, h("div", { style: `background:var(--green);height:100%;width:${pct}%` })),
+    h("p", { class: "hint", style: "margin:6px 0 0" }, `今月の音声(全言語、テスト除く): ${num(thisM.hours_ex_admin, 1)} / ${goal} 時間(${pct.toFixed(0)}%)。言語別の内訳は、まだ記録していません(日本語が中心の間は、全体で代用)。`),
+    ...((m.usage_by_month || []).length > 1 ? [h("p", { class: "hint", style: "margin:4px 0 0" }, "月ごと: " + m.usage_by_month.map((u) => `${u.period.slice(0, 7)} ${num(u.hours_ex_admin, 1)}h`).join(" / "))] : [])));
+
+  // 4) Subscribers list with test toggle
+  const rows = (m.subscribers.list || []).map((s) => {
+    const cb = h("input", { type: "checkbox" }); cb.checked = !!s.test; if (s.test) cb.disabled = false;
+    cb.addEventListener("change", async () => {
+      const { error } = await db.rpc("admin_set_test_user", { p_id_prefix: s.id, p_test: cb.checked });
+      if (error) { toast("変更できませんでした: " + error.message, true); cb.checked = !cb.checked; return; }
+      toast("変更しました。"); loadMetrics();
+    });
+    return h("tr", {}, h("td", {}, s.id), h("td", {}, s.product.replace("podmotto.", "")), h("td", {}, s.anonymous ? "匿名" : "ログイン"), h("td", {}, new Date(s.expires_at).toLocaleDateString("ja-JP")), h("td", {}, cb));
+  });
+  body.append(h("div", { class: "card" }, h("h2", {}, "有効な購読(期限が先のもの)"),
+    h("table", { style: "width:100%;border-collapse:collapse;font-size:13px" },
+      h("thead", {}, h("tr", {}, ...["アカウント", "商品", "種類", "期限", "テスト"].map((t) => h("th", { style: "text-align:left;color:var(--mute);font-weight:500;padding:4px 6px" }, t)))),
+      h("tbody", {}, ...rows)),
+    h("p", { class: "hint", style: "margin:8px 0 0" }, "「テスト」に印を付けると、会員数、収支、音声の時間から、そのアカウントを除きます(管理者は、いつも除きます)。")));
+
+  // 5) Engagement
+  const e = m.engagement;
+  body.append(h("div", { class: "card" }, h("h2", {}, "利用の様子(直近 30 日)"),
+    h("div", { style: "display:flex;gap:10px;flex-wrap:wrap" },
+      kpi("聴いた人", num(e.listeners_30d), "再生の進捗がある人"), kpi("お気に入り", num(e.favorites_30d), "エピソード"),
+      kpi("ライブラリに追加", num(e.library_adds_30d), "番組"), kpi("ノート", num(e.notes_30d), ""),
+      kpi("共有リンク(累計)", num(e.shared_links_total), "短いリンクを作った数"), kpi("配信者への感想", num(e.comments_30d), ""))));
+
+  // 6) Simulation
+  const sims = [100, 1000, 10000].map((N) => [N, simulate(N, P)]);
+  const tr = (N, r) => h("tr", {}, h("td", {}, num(N) + " 人"), h("td", {}, usd(r.rev)), h("td", {}, usd(r.capProfit)), h("td", {}, usd(r.allProfit)), h("td", {}, h("b", {}, usd(r.selfProfit))));
+  body.append(h("div", { class: "card" }, h("h2", {}, "シミュレーション(月の収支)"),
+    h("p", { class: "hint", style: "margin:0 0 8px" }, "「利用者」は、毎月使う人。下の数字を変えると、すぐに、計算し直します(この端末に保存)。実績が増えたら、実際の値に、置き換えてください。"),
+    h("div", { style: "display:flex;gap:10px;flex-wrap:wrap" },
+      field("転換率(%)", "conv", P), field("有料の人の月の時間", "hSub", P), field("無料の人の月の時間", "hFree", P), field("広告($/無料の人/月)", "ads", P), field("無料枠の予算の上限($)", "budget", P)),
+    h("table", { style: "width:100%;border-collapse:collapse;font-size:13.5px;margin-top:12px;table-layout:fixed" },
+      h("thead", {}, h("tr", {}, ...["利用者", "収入", "Azure(無料枠に予算の上限=いま)", "Azure(無料の人も全員クラウド)", "自前化(全員クラウド)"].map((t) => h("th", { style: "text-align:left;color:var(--mute);font-weight:500;padding:4px 6px" }, t)))),
+      h("tbody", {}, ...sims.map(([N, r]) => tr(N, r)))),
+    h("p", { class: "hint", style: "margin:8px 0 0" }, "固定費(Supabase など)は、$" + P.fixed + "/月で計算。「Azure(上限あり)」は、無料の人の音声が、予算を使い切ると、端末の音声に戻る前提のため、体験が、他の列と、違います。")));
+
+  // 7) Parameters
+  body.append(h("div", { class: "card" }, h("h2", {}, "前提(変更できます)"),
+    h("div", { style: "display:flex;gap:10px;flex-wrap:wrap" },
+      field("月額(円)", "price", P), field("チケット(円)", "ticket", P), field("為替(円/$)", "fx", P), field("ストア手数料(%)", "fee", P), field("消費税(%)", "tax", P)),
+    h("div", { style: "display:flex;gap:10px;flex-wrap:wrap" },
+      field("音声 1 時間のコスト($)", "ttsPerHour", P), field("転写・翻訳 1 時間($)", "mtPerHour", P), field("固定費($/月)", "fixed", P), field("自前化後 1 時間($)", "selfPerHour", P), field("サーバー 1 台($/月)", "serverCost", P)),
+    h("p", { class: "hint", style: "margin:8px 0 0" }, `月額 1 人の手取り: $${netSub.toFixed(2)} / チケット 1 件: $${netTk.toFixed(2)}`),
+    h("p", {}, h("button", { onclick: () => { localStorage.removeItem("mxParams"); renderMetrics(); toast("初期値に戻しました。"); } }, "初期値に戻す"))));
+}
 
 boot();
 </script>
