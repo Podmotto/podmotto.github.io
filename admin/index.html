@@ -1360,12 +1360,14 @@ function simulate(N, P) {
   return { rev, capProfit: rev - costCap, allProfit: rev - costAll, selfProfit: rev - costSelf };
 }
 
-let mxData = null;
+let mxData = null, mxDiscover = null;
 async function loadMetrics() {
   $("mxBody").replaceChildren(h("p", { class: "hint" }, "読み込み中…"));
   const { data, error } = await db.rpc("admin_metrics");
   if (error) return $("mxBody").replaceChildren(h("p", { class: "hint" }, "取得できませんでした: " + error.message));
-  mxData = data; renderMetrics();
+  mxData = data;
+  const ds = await db.rpc("admin_discover_stats"); mxDiscover = ds.error ? null : ds.data;
+  renderMetrics();
 }
 $("mxReload").onclick = loadMetrics;
 
@@ -1432,6 +1434,19 @@ function renderMetrics() {
       kpi("聴いた人", num(e.listeners_30d), "再生の進捗がある人"), kpi("お気に入り", num(e.favorites_30d), "エピソード"),
       kpi("ライブラリに追加", num(e.library_adds_30d), "番組"), kpi("ノート", num(e.notes_30d), ""),
       kpi("共有リンク(累計)", num(e.shared_links_total), "短いリンクを作った数"), kpi("配信者への感想", num(e.comments_30d), ""))));
+
+  // 5b) Discover: keep rate per kind of card
+  if (mxDiscover) {
+    const names = { liked: "ハートに近い", genre: "好きなジャンル", explore: "全く知らない番組", library: "ライブラリの新着" };
+    const mix = mxDiscover.mix || {};
+    const rows = (mxDiscover.by_reason || []).map((r) => h("tr", {}, h("td", {}, names[r.reason] || r.reason),
+      h("td", {}, num(r.shown)), h("td", {}, num(r.keeps)), h("td", {}, h("b", {}, r.rate == null ? "—" : r.rate + "%")), h("td", {}, num(r.users))));
+    body.append(h("div", { class: "card" }, h("h2", {}, "Discover: 種類ごとのハート率(直近 30 日)"),
+      h("table", { style: "width:100%;border-collapse:collapse;font-size:13.5px" },
+        h("thead", {}, h("tr", {}, ...["種類", "表示(スワイプ)", "ハート", "ハート率", "人数"].map((t) => h("th", { style: "text-align:left;color:var(--mute);font-weight:500;padding:4px 6px" }, t)))),
+        h("tbody", {}, ...(rows.length ? rows : [h("tr", {}, h("td", { colspan: 5, class: "hint" }, "まだ、記録がありません(新しいビルドの利用者が、スワイプすると、たまります)")) ]))),
+      h("p", { class: "hint", style: "margin:8px 0 0" }, `いまの配分(%): ハートに近い ${mix.liked ?? "—"} / 好きなジャンル ${mix.genre ?? "—"} / 全く知らない ${mix.explore ?? "—"} / ライブラリ ${mix.library ?? "—"}。変えるには、設定 \`discover_mix\` を、書き換えます(アプリの更新は、いりません)。ハート率が高い種類を、増やし、低い種類を、減らします。`)));
+  }
 
   // 6) Simulation
   const sims = [100, 1000, 10000].map((N) => [N, simulate(N, P)]);
