@@ -181,6 +181,16 @@
     <!-- Settings -->
     <div id="tab-settings" hidden>
       <div class="card">
+        <h2>番組のジャンル(AI の判定の確認と修正)</h2>
+        <p class="hint">Discover の「好きなジャンル」の枠が、使います。AI が付けたジャンルは、ここで直せます(直すと、手で付けたものとして、残ります)。主ジャンルと、2 つ目(任意)を選べます。</p>
+        <div class="row">
+          <div><label>絞り込み</label><select id="gnFilter"><option value="">すべて</option></select></div>
+          <div><label>種類</label><select id="gnSource"><option value="ai">AI が付けたもの</option><option value="manual">手で付けたもの</option><option value="">すべて</option></select></div>
+          <div><label>番組名で検索</label><input id="gnQuery" placeholder="例: NRC"></div>
+        </div>
+        <div id="gnList" style="margin-top:10px"></div>
+      </div>
+      <div class="card">
         <h2>Today's Curiosity の除外ワード</h2>
         <p class="hint">1 行に 1 語。話題の名前、またはエピソードの題名に含まれるテーマは、自動生成から外れます(小文字で比較)。</p>
         <textarea id="blocklist" placeholder="war&#10;shooting"></textarea>
@@ -259,6 +269,7 @@ document.querySelectorAll(".tabs button").forEach((b) => (b.onclick = () => {
   for (const t of ["curiosity", "comments", "weekly", "metrics", "curator", "settings"]) $("tab-" + t).hidden = b.dataset.tab !== t;
   if (b.dataset.tab === "comments") loadComments();
   if (b.dataset.tab === "metrics") loadMetrics();
+  if (b.dataset.tab === "settings") loadGenres();
 }));
 
 
@@ -1443,6 +1454,40 @@ function renderMetrics() {
     h("p", { class: "hint", style: "margin:8px 0 0" }, `月額 1 人の手取り: $${netSub.toFixed(2)} / チケット 1 件: $${netTk.toFixed(2)}`),
     h("p", {}, h("button", { onclick: () => { localStorage.removeItem("mxParams"); renderMetrics(); toast("初期値に戻しました。"); } }, "初期値に戻す"))));
 }
+
+// ── Podcast genres (review the AI's guesses) ───────────────────────────
+const GN_LIST = ["食・発酵", "デザイン", "テック", "サイエンス", "自然", "音楽", "スポーツ", "ビジネス", "文化・アート", "社会"];
+async function loadGenres() {
+  const f = $("gnFilter"); if (f.options.length === 1) for (const g of GN_LIST) f.append(h("option", { value: g }, g));
+  let q = db.from("podcasts").select("id,title,language,genre,genre2,genre_source,moderation_status")
+    .or("moderation_status.is.null,moderation_status.eq.visible").order("title").limit(150);
+  if ($("gnFilter").value) q = q.eq("genre", $("gnFilter").value);
+  if ($("gnSource").value === "ai") q = q.eq("genre_source", "ai");
+  else if ($("gnSource").value === "manual") q = q.or("genre_source.is.null,genre_source.eq.manual");
+  const term = $("gnQuery").value.trim(); if (term) q = q.ilike("title", `%${term}%`);
+  const { data, error } = await q;
+  const box = $("gnList");
+  if (error) return box.replaceChildren(h("p", { class: "hint" }, "取得できませんでした: " + error.message));
+  const sel = (val, allowNone) => {
+    const el = h("select", { style: "width:auto" }, ...(allowNone ? [h("option", { value: "" }, "—")] : []), ...GN_LIST.map((g) => h("option", { value: g }, g)));
+    el.value = val || ""; return el;
+  };
+  box.replaceChildren(h("p", { class: "hint" }, `${data.length} 件(最大 150 件。絞り込みで、探してください)`),
+    ...data.map((r) => {
+      const g1 = sel(r.genre, false), g2 = sel(r.genre2, true);
+      const save = async () => {
+        const { error: e } = await db.rpc("admin_set_podcast_genre", { p_podcast: r.id, p_genre: g1.value || null, p_genre2: g2.value || null });
+        if (e) toast("保存できませんでした: " + e.message, true); else toast("保存しました。");
+      };
+      g1.addEventListener("change", save); g2.addEventListener("change", save);
+      return h("div", { class: "row", style: "padding:4px 0;border-bottom:1px solid var(--line)" },
+        h("span", { style: "flex:2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, `${r.title}  (${r.language || "?"})`),
+        h("span", { class: "fit" }, g1), h("span", { class: "fit" }, g2),
+        h("span", { class: "fit hint", style: "width:34px;margin:0" }, r.genre_source === "ai" ? "AI" : "手"));
+    }));
+}
+$("gnFilter").addEventListener("change", loadGenres); $("gnSource").addEventListener("change", loadGenres);
+$("gnQuery").addEventListener("input", (() => { let t; return () => { clearTimeout(t); t = setTimeout(loadGenres, 350); }; })());
 
 boot();
 </script>
