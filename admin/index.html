@@ -1272,7 +1272,7 @@ function buildEpisodePost(e, tr, mode) {
   return L.filter((x, i, a) => !(x === "" && (a[i - 1] === "" || i === 0))).join("\n");
 }
 function buildWeeklyPost(vol) {
-  return `Podmotto Letter Vol.${vol} を、note に公開しました。世界の声を、毎週木曜の夜にお届けします。\nhttps://note.com/podmotto\n#Podmotto #podcast #ポッドキャスト`;
+  return `Podmotto Letter Vol.${vol} を、note に公開しました。世界の声を、毎週月曜の夜にお届けします。\nhttps://note.com/podmotto\n#Podmotto #podcast #ポッドキャスト`;
 }
 async function translateJa(text) {
   const t = (text || "").trim(); if (!t) return "";
@@ -1461,13 +1461,14 @@ async function buildWeekly() {
         draftBox("Instagram のキャプション(リンクなし)", buildEpisodePost(e, tr, "ig"), 2200));
     });
   }
-  sns.append(h("h3", { style: "font-size:14px;margin:14px 0 6px" }, "号の公開のお知らせ(木曜の夜)"),
+  sns.append(h("h3", { style: "font-size:14px;margin:14px 0 6px" }, "号の公開のお知らせ(月曜の夜)"),
     draftBox("X / Threads / Instagram", buildWeeklyPost(vol), true));
   toast("下書きを作りました。");
 }
 (function initWeekly() {
-  // Default range: the Friday-to-Thursday week ending on the next Thursday (issue day).
-  const t = new Date(); while (t.getDay() !== 4) t.setDate(t.getDate() + 1);
+  // Default range: the 7 days (Monday to Sunday) before the next Monday, which is the issue day.
+  const t = new Date(); while (t.getDay() !== 1) t.setDate(t.getDate() + 1);
+  t.setDate(t.getDate() - 1);
   const f = new Date(t); f.setDate(f.getDate() - 6);
   $("wkFrom").value = ymd(f); $("wkTo").value = ymd(t);
   $("wkBuild").onclick = buildWeekly;
