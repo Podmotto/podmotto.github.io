@@ -76,6 +76,11 @@
         <div id="curFallback"></div>
       </div>
       <div class="card">
+        <div class="row"><h2 style="flex:1;margin:0">順番待ちの話題</h2><button id="queueRun" class="fit">今すぐ探す</button></div>
+        <p class="hint" style="margin:6px 0 0">エピソードが十分に集まるまで待つ話題です。毎日、自動で探して(AI が、内容が合うものだけを選びます)、5 件以上、3 言語以上が集まると、次の空いている月曜に予約します。先の予約が 3 件以上あるときは、待ちます。予約されたら、上のカレンダーで確認し、合わなければ「予約を解除」してください。</p>
+        <div id="curQueue"></div>
+      </div>
+      <div class="card">
         <h2>手動で話題を作る</h2>
         <p class="hint">見出し(日本語と英語は必須)と、エピソードを 3〜8 件選んで、公開する日を決めます。エピソードは、Podmotto のデータベースにあるものだけ、選べます。</p>
         <div id="mkFields"></div>
@@ -296,6 +301,7 @@ async function loadCuriosity() {
   const fallback = data.find((r) => r.source === "auto" && !r.scheduled_for);
   const pending = data.filter((r) => r.source === "auto_pending");
 
+  loadQueue();
   const end = addDays(edToday, 13);
   const { data: manual } = await db.from("world_voices_curation").select("publish_date, question_ja").gte("publish_date", edToday).lte("publish_date", end);
   const manualBy = Object.fromEntries((manual || []).map((m) => [m.publish_date, m.question_ja]));
@@ -489,6 +495,36 @@ function themeCard(r, kind) {
   return card;
 }
 
+
+async function loadQueue() {
+  const box = $("curQueue"); box.replaceChildren();
+  const { data, error } = await db.rpc("admin_topic_queue");
+  if (error) return box.append(h("p", { class: "hint" }, "読み込めません: " + error.message));
+  for (const r of data) {
+    const st = r.status === "scheduled" ? `予約済み ${r.scheduled_for ? fmtDay(r.scheduled_for) : ""}` : r.status === "paused" ? "停止中" : `待機中(最新 ${r.last_found ?? "-"} / ${r.min_episodes} 件${r.last_checked_at ? "、確認 " + new Date(r.last_checked_at).toLocaleDateString("ja-JP") : ""})`;
+    const kids = [h("div", { class: "t" }, h("b", {}, r.title), h("span", {}, st))];
+    if (r.status !== "scheduled") {
+      const b = h("button", { class: "fit" }, r.status === "paused" ? "再開" : "停止");
+      b.onclick = async () => {
+        const { error: e2 } = await db.rpc("admin_set_topic_status", { p_id: r.id, p_status: r.status === "paused" ? "waiting" : "paused" });
+        if (e2) return toast("変更できませんでした: " + e2.message, true);
+        loadQueue();
+      };
+      kids.push(b);
+    }
+    box.append(h("div", { class: "item" }, ...kids));
+  }
+}
+$("queueRun").onclick = async () => {
+  $("queueRun").disabled = true; toast("探しています(1 分ほどかかります)…");
+  try {
+    const { data, error } = await db.functions.invoke("curiosity-queue", { body: {} });
+    if (error) throw error;
+    toast(data.published ? `「${data.published}」を ${fmtDay(data.date)} に予約しました。` : "まだ、十分に集まった話題はありません。");
+    loadQueue(); loadCuriosity();
+  } catch (e) { toast("探せませんでした: " + (e.message ?? e), true); }
+  finally { $("queueRun").disabled = false; }
+};
 
 // ── Create a theme by hand ──────────────────────────────────────────────
 const mkInputs = {};
