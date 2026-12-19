@@ -232,6 +232,36 @@ function h(tag, props = {}, ...kids) {
   for (const kid of kids.flat()) el.append(kid instanceof Node ? kid : document.createTextNode(kid ?? ""));
   return el;
 }
+
+// ── Japanese reading aid for foreign-language titles / descriptions (admin-translate, cached) ──
+const jaCache = new Map(); let jaActive = 0; const jaWaiters = [];
+const hasKana = (t) => /[\u3040-\u30ff]/.test(t);
+const plain = (x) => (x || "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+async function toJa(text) {
+  text = (text || "").trim();
+  if (!text || hasKana(text)) return null;
+  if (jaCache.has(text)) return jaCache.get(text);
+  while (jaActive >= 3) await new Promise((r) => jaWaiters.push(r));
+  jaActive++;
+  try {
+    const { data } = await db.functions.invoke("admin-translate", { body: { text: text.slice(0, 600), targets: ["ja"] } });
+    const v = data?.translations?.ja ?? null;
+    if (v) jaCache.set(text, v);
+    return v;
+  } catch { return null; } finally { jaActive--; jaWaiters.shift()?.(); }
+}
+/** A line that fills in with the Japanese translation once it arrives (nothing for Japanese text). */
+function jaNote(text, style) {
+  const el = h("div", { class: "hint", style: style || "" });
+  if (text && !hasKana(text)) toJa(text).then((v) => { if (v && v !== text) el.textContent = v; });
+  return el;
+}
+/** Description preview + its Japanese translation, as elements for a list row. */
+function descBlock(description, n = 120) {
+  const d = plain(description);
+  if (!d) return [];
+  return [h("div", { class: "hint", style: "margin-top:2px" }, clip(d, n)), jaNote(clip(d, 240))];
+}
 let msgTimer;
 function toast(text, isErr = false) {
   const m = $("msg"); m.textContent = text; m.className = isErr ? "err" : ""; m.style.display = "block";
@@ -294,7 +324,7 @@ async function loadCuriosity() {
   edToday = t.data;
 
   const sel = "id, slot, source, scheduled_for, question_ja, question_en, questions, leads, generated_at, reviewed_at, reviewed_by, languages, trend_score, keyword, " +
-    "world_voices_theme_episodes(rank, episodes(id, title, language, pub_date, podcasts(title)))";
+    "world_voices_theme_episodes(rank, episodes(id, title, description, language, pub_date, podcasts(title)))";
   const { data, error } = await db.from("world_voices_theme_pool").select(sel).in("source", ["auto", "auto_pending"]).order("slot");
   if (error) return toast("読み込めません: " + error.message, true);
   const scheduled = data.filter((r) => r.source === "auto" && r.scheduled_for);
@@ -369,10 +399,10 @@ function themeCard(r, kind) {
   const eps = [...(r.world_voices_theme_episodes || [])].sort((a, b) => a.rank - b.rank).map((x) => x.episodes).filter(Boolean);
   const epList = h("div", {});
   const epLabel = h("label", {}, "");
-  let list = eps.map((e) => ({ id: e.id, title: e.title, language: e.language, pub_date: e.pub_date, podcast: e.podcasts?.title }));
+  let list = eps.map((e) => ({ id: e.id, title: e.title, description: e.description, language: e.language, pub_date: e.pub_date, podcast: e.podcasts?.title }));
   const epRow = (e, extra) => h("div", { class: "item" },
     h("span", { class: "badge fit" }, e.language ?? "?"),
-    h("div", { class: "t" }, h("b", {}, e.title), h("span", {}, `${e.podcast ?? ""} ・ ${e.pub_date ? new Date(e.pub_date).toLocaleDateString("ja-JP") : ""}`)), ...(extra || []));
+    h("div", { class: "t" }, h("b", {}, e.title), jaNote(e.title, "color:var(--green,#2f6f3e);font-weight:600"), h("span", {}, `${e.podcast ?? ""} ・ ${e.pub_date ? new Date(e.pub_date).toLocaleDateString("ja-JP") : ""}`), ...descBlock(e.description)), ...(extra || []));
   const renderEps = () => {
     epLabel.textContent = "参照するエピソード(" + list.length + " 件。3〜8 件)";
     epList.replaceChildren(...list.map((e, i) => {
@@ -388,7 +418,7 @@ function themeCard(r, kind) {
   const doAdd = async () => {
     const term = addQ.value.trim().replace(/[%,()]/g, " ");
     if (term.length < 2) return toast("2 文字以上で入力してください。", true);
-    const cols = "id, title, language, pub_date, podcasts(title, language)";
+    const cols = "id, title, description, language, pub_date, podcasts(title, language)";
     const a = db.from("episodes").select(cols).ilike("title", `%${term}%`).not("audio_url", "is", null).order("pub_date", { ascending: false }).limit(20);
     const shows = await db.from("podcasts").select("id").ilike("title", `%${term}%`).limit(10);
     const b = shows.data?.length
@@ -404,10 +434,10 @@ function themeCard(r, kind) {
       const btn = h("button", { class: "fit", disabled: already ? "" : null }, already ? "追加済み" : "追加");
       btn.onclick = () => {
         if (list.length >= 8) return toast("エピソードは、8 件までです。", true);
-        list.push({ id: e.id, title: e.title, language: e.language ?? e.podcasts?.language, pub_date: e.pub_date, podcast: e.podcasts?.title });
+        list.push({ id: e.id, title: e.title, description: e.description, language: e.language ?? e.podcasts?.language, pub_date: e.pub_date, podcast: e.podcasts?.title });
         renderEps(); btn.disabled = true; btn.textContent = "追加済み";
       };
-      return epRow({ id: e.id, title: e.title, language: e.language ?? e.podcasts?.language, pub_date: e.pub_date, podcast: e.podcasts?.title }, [btn]);
+      return epRow({ id: e.id, title: e.title, description: e.description, language: e.language ?? e.podcasts?.language, pub_date: e.pub_date, podcast: e.podcasts?.title }, [btn]);
     }));
   };
   addQ.addEventListener("keydown", (ev) => ev.key === "Enter" && doAdd());
@@ -579,7 +609,7 @@ $("mkQ").addEventListener("keydown", (e) => e.key === "Enter" && mkSearch());
 async function mkSearch() {
   const term = $("mkQ").value.trim().replace(/[%,()]/g, " ");
   if (term.length < 2) return toast("2 文字以上で入力してください。", true);
-  const cols = "id, title, language, pub_date, podcasts(title, language)";
+  const cols = "id, title, description, language, pub_date, podcasts(title, language)";
   const a = db.from("episodes").select(cols).ilike("title", `%${term}%`).not("audio_url", "is", null).order("pub_date", { ascending: false }).limit(20);
   const shows = await db.from("podcasts").select("id").ilike("title", `%${term}%`).limit(10);
   const b = shows.data?.length
@@ -596,12 +626,12 @@ async function mkSearch() {
     const btn = h("button", { class: "fit", disabled: already ? "" : null }, already ? "追加済み" : "追加");
     btn.onclick = () => {
       if (mkEpisodes.length >= 8) return toast("エピソードは、8 件までです。", true);
-      mkEpisodes.push({ id: e.id, title: e.title, language: e.language ?? e.podcasts?.language, pub_date: e.pub_date, podcast: e.podcasts?.title });
+      mkEpisodes.push({ id: e.id, title: e.title, description: e.description, language: e.language ?? e.podcasts?.language, pub_date: e.pub_date, podcast: e.podcasts?.title });
       renderMkPicked(); btn.disabled = true; btn.textContent = "追加済み";
     };
     box.append(h("div", { class: "item" },
       h("span", { class: "badge fit" }, e.language ?? e.podcasts?.language ?? "?"),
-      h("div", { class: "t" }, h("b", {}, e.title), h("span", {}, `${e.podcasts?.title ?? ""} ・ ${e.pub_date ? new Date(e.pub_date).toLocaleDateString("ja-JP") : ""}`)), btn));
+      h("div", { class: "t" }, h("b", {}, e.title), jaNote(e.title, "color:var(--green,#2f6f3e);font-weight:600"), h("span", {}, `${e.podcasts?.title ?? ""} ・ ${e.pub_date ? new Date(e.pub_date).toLocaleDateString("ja-JP") : ""}`), ...descBlock(e.description)), btn));
   }
 }
 
@@ -614,7 +644,7 @@ function renderMkPicked() {
     const dn = h("button", { class: "fit", disabled: i === mkEpisodes.length - 1 ? "" : null }, "↓"); dn.onclick = () => { [mkEpisodes[i + 1], mkEpisodes[i]] = [mkEpisodes[i], mkEpisodes[i + 1]]; renderMkPicked(); };
     const rm = h("button", { class: "fit danger" }, "外す"); rm.onclick = () => { mkEpisodes.splice(i, 1); renderMkPicked(); };
     box.append(h("div", { class: "item" }, h("span", { class: "hint fit" }, String(i + 1)), h("span", { class: "badge fit" }, e.language ?? "?"),
-      h("div", { class: "t" }, h("b", {}, e.title), h("span", {}, e.podcast ?? "")), up, dn, rm));
+      h("div", { class: "t" }, h("b", {}, e.title), jaNote(e.title, "color:var(--green,#2f6f3e);font-weight:600"), h("span", {}, e.podcast ?? ""), ...descBlock(e.description)), up, dn, rm));
   });
 }
 
@@ -901,6 +931,7 @@ let picked = [];         // episodes in order (denormalized, as stored)
 $("newIssue").onclick = () => openEditor(null);
 $("cancel").onclick = () => ($("editor").hidden = true);
 
+const descByUrl = new Map();
 async function openEditor(f) {
   editing = f; picked = [];
   $("editorTitle").textContent = f ? "号の編集" : "新しい号";
@@ -914,6 +945,12 @@ async function openEditor(f) {
     const { data, error } = await db.from("curator_feature_episodes").select("*").eq("feature_id", f.id).order("position");
     if (error) return toast("エピソードを読み込めません: " + error.message, true);
     picked = data.map(({ id, feature_id, ...rest }) => rest);
+    // Descriptions live on `episodes`; look them up by audio_url (display only, never saved).
+    const urls = picked.map((x) => x.audio_url).filter(Boolean);
+    if (urls.length) {
+      const d = await db.from("episodes").select("audio_url, description").in("audio_url", urls);
+      for (const r of d.data ?? []) if (r.description && !descByUrl.has(r.audio_url)) descByUrl.set(r.audio_url, r.description);
+    }
   }
   renderPicked();
 }
@@ -924,7 +961,7 @@ function renderPicked() {
   picked.forEach((e, i) => box.append(h("div", { class: "item" },
     h("span", { class: "hint fit" }, String(i + 1)),
     h("img", { src: safeUrl(e.image_url), alt: "" }),
-    h("div", { class: "t" }, h("b", {}, e.title ?? "(題名なし)"), h("span", {}, `${e.podcast_title ?? ""} ・ ${e.podcast_language ?? ""}`)),
+    h("div", { class: "t" }, h("b", {}, e.title ?? "(題名なし)"), jaNote(e.title, "color:var(--green,#2f6f3e);font-weight:600"), h("span", {}, `${e.podcast_title ?? ""} ・ ${e.podcast_language ?? ""}`), ...descBlock(descByUrl.get(e.audio_url))),
     h("button", { class: "fit", disabled: i === 0 ? "" : null, onclick: () => move(i, -1) }, "↑"),
     h("button", { class: "fit", disabled: i === picked.length - 1 ? "" : null, onclick: () => move(i, 1) }, "↓"),
     h("button", { class: "fit danger", onclick: () => { picked.splice(i, 1); renderPicked(); } }, "外す"))));
@@ -975,7 +1012,7 @@ function resultRow(it) {
   const meta = [it.podcast_title, it.podcast_language, it.pub_date ? new Date(it.pub_date).toLocaleDateString("ja-JP") : ""].filter(Boolean).join(" ・ ");
   return h("div", { class: "item" },
     h("img", { src: safeUrl(it.image_url), alt: "" }),
-    h("div", { class: "t" }, h("b", {}, it.title ?? "(題名なし)"), h("span", {}, meta)),
+    h("div", { class: "t" }, h("b", {}, it.title ?? "(題名なし)"), jaNote(it.title, "color:var(--green,#2f6f3e);font-weight:600"), h("span", {}, meta), ...descBlock(it.description)),
     btn);
 }
 
