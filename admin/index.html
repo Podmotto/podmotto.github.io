@@ -1198,9 +1198,12 @@ function epLine(e, ja) {
 /** Newsletter line: the title is the link (Markdown); the plain-text SNS lines keep epLine(). */
 function epLineMd(e, ja) {
   const q = ja ? ["「", "」"] : ["“", "”"];
-  const t = `${q[0]}${clip(e.title, 60).replace(/[\[\]]/g, " ")}${q[1]}`;
+  const title = (ja ? e.titleJa : e.titleEn) || e.title;   // translated by buildWeekly when needed
+  const t = `${q[0]}${clip(title, 60).replace(/[\[\]]/g, " ")}${q[1]}`;
   const u = epUrl(e);
-  return `${u ? `[${t}](${u})` : t} (${clip(e.podcast, 40)})`;
+  const gist = ja ? e.gistJa : e.gistEn;
+  const flag = flagEmoji(countryOf(e));
+  return `${u ? `[${t}](${u})` : t} (${flag} ${clip(e.podcast, 40)})${gist ? " — " + clip(gist, 110) : ""}`;
 }
 function rangeLabel(g, ja) {
   const f = ja ? fmtJa : fmtEn;
@@ -1216,6 +1219,8 @@ function buildNewsletter(dg, ja, extra) {
   for (const g of groupDays(dg.days)) {
     const q = ja ? (g.question_ja || g.question_en) : (g.question_en || g.question_ja);
     L.push("", `### ${rangeLabel(g, ja)}  ${q}`);
+    const lead = g.leads ? (ja ? (g.leads.ja || g.leads.en) : (g.leads.en || g.leads.ja)) : "";
+    if (lead) L.push("", lead);
     const eps = (g.episodes || []).slice(0, 3);
     if (eps.length) L.push(...eps.map((e) => `- ${epLineMd(e, ja)}`));
     else if (g.source === "manual") L.push(ja ? "(この日のエピソードは、アプリの Editorial でご覧ください)" : "(See this day's episodes in the app's Editorial tab.)");
@@ -1273,6 +1278,30 @@ function buildEpisodePost(e, tr, mode) {
 }
 function buildWeeklyPost(vol) {
   return `Podmotto Letter Vol.${vol} を、note に公開しました。世界の声を、毎週月曜の夜にお届けします。\nhttps://note.com/podmotto\n#Podmotto #podcast #ポッドキャスト`;
+}
+/** Both languages in one call: { ja, en } (the source language comes back as-is). */
+async function trBoth(text) {
+  const t = (text || "").trim(); if (!t) return {};
+  const { data, error } = await db.functions.invoke("admin-translate", { body: { text: t.slice(0, 600), targets: ["ja", "en"] } });
+  return error ? {} : (data?.translations || {});
+}
+/** Fill titleJa/titleEn/gistJa/gistEn on the episodes the newsletter will list (3 per question). */
+async function translateDigestEpisodes(dg) {
+  const eps = [];
+  for (const g of groupDays(dg.days)) eps.push(...(g.episodes || []).slice(0, 3));
+  if (dg.curator) eps.push(...(dg.curator.episodes || []).slice(0, 3));
+  const seen = new Set(), todo = eps.filter((e) => e.audio_url && !seen.has(e.audio_url) && seen.add(e.audio_url));
+  const same = new Map(todo.map((e) => [e.audio_url, todo.filter((x) => x.audio_url === e.audio_url)]));
+  let i = 0;
+  const worker = async () => {
+    while (i < todo.length) {
+      const e = todo[i++];
+      const gistSrc = plain(e.description || "").slice(0, 300);
+      const [t, g] = await Promise.all([trBoth(e.title), gistSrc ? trBoth(gistSrc) : Promise.resolve({})]);
+      for (const x of same.get(e.audio_url)) { x.titleJa = t.ja; x.titleEn = t.en; x.gistJa = g.ja; x.gistEn = g.en; }
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
 }
 async function translateJa(text) {
   const t = (text || "").trim(); if (!t) return "";
@@ -1437,6 +1466,8 @@ async function buildWeekly() {
   $("wkBuild").disabled = false;
   if (error) return toast("作れませんでした: " + error.message, true);
   const out = $("wkOut"); out.replaceChildren();
+  toast("エピソードの題名と要約を、日本語と英語に訳しています…");
+  await translateDigestEpisodes(data);
   const extraJa = { intro: $("wkIntroJa").value, pick: $("wkPickJa").value };
   const extraEn = { intro: $("wkIntroEn").value, pick: $("wkPickEn").value };
   out.append(h("div", { class: "card" }, h("h2", {}, "ニュースレター"),
