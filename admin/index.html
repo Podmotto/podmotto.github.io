@@ -288,7 +288,7 @@ async function loadCuriosity() {
   if (t.error) return toast("日付を取得できません: " + t.error.message, true);
   edToday = t.data;
 
-  const sel = "id, slot, source, scheduled_for, question_ja, question_en, questions, generated_at, reviewed_at, reviewed_by, languages, trend_score, keyword, " +
+  const sel = "id, slot, source, scheduled_for, question_ja, question_en, questions, leads, generated_at, reviewed_at, reviewed_by, languages, trend_score, keyword, " +
     "world_voices_theme_episodes(rank, episodes(id, title, language, pub_date, podcasts(title)))";
   const { data, error } = await db.from("world_voices_theme_pool").select(sel).in("source", ["auto", "auto_pending"]).order("slot");
   if (error) return toast("読み込めません: " + error.message, true);
@@ -343,6 +343,23 @@ function themeCard(r, kind) {
     const inp = h("input", { value: q[code] ?? "" }); inputs[code] = inp;
     return h("div", {}, h("label", {}, label + (code === "ja" || code === "en" ? " *" : "")), inp);
   });
+  const leadInputs = {};
+  const leadVals = r.leads || {};
+  const leadFields = QLANGS.map(([code, label]) => {
+    const ta = h("textarea", { rows: "2", placeholder: code === "ja" ? "リード(見出しの下に出る、1〜2 文の説明)" : "" }); ta.value = leadVals[code] ?? ""; leadInputs[code] = ta;
+    return h("div", {}, h("label", {}, "リード " + label), ta);
+  });
+  const leadTrans = h("button", { class: "fit" }, "リードを日本語から自動翻訳");
+  leadTrans.onclick = async () => {
+    const ja = leadInputs.ja.value.trim(); if (!ja) return toast("日本語のリードを入れてください。", true);
+    leadTrans.disabled = true;
+    try {
+      const { data, error } = await db.functions.invoke("admin-translate", { body: { text: ja, source: "ja" } });
+      if (error) throw error;
+      for (const code of Object.keys(LANG_NAMES)) if (data?.translations?.[code]) leadInputs[code].value = data.translations[code];
+      toast("翻訳を入れました。目で確認してください。");
+    } catch (e) { toast("翻訳できませんでした: " + (e.message ?? e), true); } finally { leadTrans.disabled = false; }
+  };
   const eps = [...(r.world_voices_theme_episodes || [])].sort((a, b) => a.rank - b.rank).map((x) => x.episodes).filter(Boolean);
   const epList = h("div", {});
   const epLabel = h("label", {}, "");
@@ -407,6 +424,10 @@ function themeCard(r, kind) {
     if (!o.ja || !o.en) { toast("日本語と英語の問いは必須です。", true); return false; }
     const { error } = await db.rpc("admin_update_theme_questions", { p_id: r.id, p_questions: o });
     if (error) { toast("保存できませんでした: " + error.message, true); return false; }
+    const lo = {};
+    for (const [code] of QLANGS) { const v = leadInputs[code].value.trim(); if (v) lo[code] = v; }
+    const l2 = await db.rpc("admin_set_theme_leads", { p_id: r.id, p_leads: lo });
+    if (l2.error) { toast("リードを保存できませんでした: " + l2.error.message, true); return false; }
     if (!quiet) toast("保存しました。");
     return true;
   };
@@ -416,7 +437,7 @@ function themeCard(r, kind) {
     : `${kind === "scheduled" ? "公開日 " + fmtDay(r.scheduled_for) : "日付なし"} ・ 承認: ${r.reviewed_at ? new Date(r.reviewed_at).toLocaleString("ja-JP") + (r.reviewed_by ? "(" + r.reviewed_by + ")" : "") : "(承認の記録なし)"}`;
 
   const btns = [];
-  const saveBtn = h("button", { class: "fit" }, "問いを保存"); saveBtn.onclick = () => save(false); btns.push(saveBtn);
+  const saveBtn = h("button", { class: "fit" }, "問いとリードを保存"); saveBtn.onclick = () => save(false); btns.push(saveBtn);
 
   if (kind === "pending") {
     // default date: first day from today with nothing scheduled and no manual row
@@ -456,7 +477,7 @@ function themeCard(r, kind) {
   return h("div", { style: "border:1px solid var(--line);border-radius:10px;padding:12px;margin:12px 0" },
     h("p", { class: "hint", style: "margin:0 0 6px" }, meta),
     h("p", { style: "margin:0 0 6px" }, h("b", {}, r.keyword ?? "")),
-    ...fields, epLabel, epList,
+    ...fields, ...leadFields, h("p", { style: "margin:6px 0" }, leadTrans), epLabel, epList,
     h("div", { class: "row", style: "margin-top:8px" }, addQ, addBtn), addRes,
     h("p", { style: "margin:8px 0 0" }, saveEps),
     h("p", { class: "row", style: "margin-top:12px;flex-wrap:wrap" }, ...btns, h("span", {})));
@@ -465,6 +486,7 @@ function themeCard(r, kind) {
 
 // ── Create a theme by hand ──────────────────────────────────────────────
 const mkInputs = {};
+const mkLeads = {};
 let mkEpisodes = [];   // [{id, title, language, pub_date, podcast}]
 const LANG_NAMES = { en: "English", fr: "French", de: "German", es: "Spanish", zh: "Simplified Chinese", ko: "Korean" };
 
@@ -473,7 +495,9 @@ function initMaker() {
   for (const [code, label] of QLANGS) {
     const inp = h("input", { placeholder: code === "ja" ? "例: ヨーロッパで続く極右派政党の躍進について" : "" });
     mkInputs[code] = inp;
-    box.append(h("div", {}, h("label", {}, label + (code === "ja" || code === "en" ? " *" : "")), inp));
+    const ta = h("textarea", { rows: "2", placeholder: code === "ja" ? "リード(見出しの下に出る、1〜2 文の説明。任意)" : "" });
+    mkLeads[code] = ta;
+    box.append(h("div", {}, h("label", {}, label + (code === "ja" || code === "en" ? " *" : "")), inp, ta));
   }
   let d = edToday ?? new Date().toISOString().slice(0, 10);
   while (window.__taken?.has(d)) d = addDays(d, 1);
@@ -496,6 +520,11 @@ $("mkTranslate").onclick = async () => {
     for (const code of Object.keys(LANG_NAMES)) {
       const v = data?.translations?.[code];
       if (v) { mkInputs[code].value = v; n++; }
+    }
+    const jaLead = mkLeads.ja.value.trim();
+    if (jaLead) {
+      const r2 = await db.functions.invoke("admin-translate", { body: { text: jaLead, source: "ja" } });
+      for (const code of Object.keys(LANG_NAMES)) if (r2.data?.translations?.[code]) mkLeads[code].value = r2.data.translations[code];
     }
     $("mkTransHint").textContent = `${n} 言語に入れました。自動翻訳なので、必ず目で確認してください(特に、政治に関する語)。`;
   } catch (e) {
@@ -558,11 +587,17 @@ $("mkCreate").onclick = async () => {
   const replacing = window.__taken?.has(day) ? "\\n(その日の自動の予約は、入れ替わります)" : "";
   if (!confirm(`${fmtDay(day)} に公開します。${replacing}${manualClash}\\n\\n${q.ja}\\n\\nよろしいですか?`)) return;
   $("mkCreate").disabled = true;
-  const { error } = await db.rpc("admin_create_theme", { p_date: day, p_questions: q, p_episode_ids: mkEpisodes.map((e) => e.id) });
+  const { data: newId, error } = await db.rpc("admin_create_theme", { p_date: day, p_questions: q, p_episode_ids: mkEpisodes.map((e) => e.id) });
+  if (error) { $("mkCreate").disabled = false; return toast("作成できませんでした: " + error.message, true); }
+  const lo = {};
+  for (const [code] of QLANGS) { const v = mkLeads[code].value.trim(); if (v) lo[code] = v; }
+  if (Object.keys(lo).length) {
+    const l2 = await db.rpc("admin_set_theme_leads", { p_id: newId, p_leads: lo });
+    if (l2.error) toast("リードを保存できませんでした(話題は作成済み): " + l2.error.message, true);
+  }
   $("mkCreate").disabled = false;
-  if (error) return toast("作成できませんでした: " + error.message, true);
   toast(`${fmtDay(day)} に公開します。`);
-  for (const [code] of QLANGS) mkInputs[code].value = "";
+  for (const [code] of QLANGS) { mkInputs[code].value = ""; mkLeads[code].value = ""; }
   mkEpisodes = []; $("mkResults").replaceChildren();
   loadCuriosity();
 };
