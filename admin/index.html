@@ -441,7 +441,9 @@ function themeCard(r, kind) {
 
   if (kind === "pending") {
     // default date: first day from today with nothing scheduled and no manual row
-    let d = edToday; while (window.__taken?.has(d)) d = addDays(d, 1);
+    // Weekly cadence: default to the next Monday with nothing scheduled.
+    const dow = (x) => new Date(x + "T00:00:00Z").getUTCDay();
+    let d = edToday; while (dow(d) !== 1 || window.__taken?.has(d)) d = addDays(d, 1);
     const dateInp = h("input", { type: "date", value: d, min: edToday, style: "width:auto" });
     const ok = h("button", { class: "primary fit" }, "この日に承認");
     ok.onclick = async () => {
@@ -474,13 +476,17 @@ function themeCard(r, kind) {
     };
     btns.push(un);
   }
-  return h("div", { style: "border:1px solid var(--line);border-radius:10px;padding:12px;margin:12px 0" },
-    h("p", { class: "hint", style: "margin:0 0 6px" }, meta),
+  const title = (q.ja || r.question_ja || r.keyword || "(無題)");
+  const stat = kind === "pending" ? "候補" : kind === "scheduled" ? fmtDay(r.scheduled_for) : "日付なし";
+  const card = h("details", { style: "border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:8px 0" },
+    h("summary", { style: "cursor:pointer;font-weight:600" }, `${stat} ・ ${title} (${eps.length} 件${leadVals.ja ? "" : "、リードなし"})`),
+    h("p", { class: "hint", style: "margin:8px 0 6px" }, meta),
     h("p", { style: "margin:0 0 6px" }, h("b", {}, r.keyword ?? "")),
     ...fields, ...leadFields, h("p", { style: "margin:6px 0" }, leadTrans), epLabel, epList,
     h("div", { class: "row", style: "margin-top:8px" }, addQ, addBtn), addRes,
     h("p", { style: "margin:8px 0 0" }, saveEps),
     h("p", { class: "row", style: "margin-top:12px;flex-wrap:wrap" }, ...btns, h("span", {})));
+  return card;
 }
 
 
