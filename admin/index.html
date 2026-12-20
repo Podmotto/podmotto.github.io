@@ -1174,7 +1174,8 @@ const SITE = "https://podmotto.github.io";
 const NOTE_URL = "https://note.com/podmotto";
 const SUBSTACK_URL = "https://podmotto.substack.com/";
 const APP_URL = "https://apps.apple.com/app/id6792033895";
-const epUrl = (e) => (e && e.code ? `${SITE}/e/?${e.code}` : "");
+// Link-preview friendly URL (Supabase function "e"): crawlers get the episode title and cover; people are sent on to SITE/e/?code.
+const epUrl = (e) => (e && e.code ? `https://plwdwolhqrezoackpeuo.supabase.co/functions/v1/e?c=${e.code}` : "");
 const parseYmd = (s) => new Date(s + "T00:00:00");
 const fmtJa = (s) => { const d = parseYmd(s); return `${d.getMonth() + 1}/${d.getDate()}(${"日月火水木金土"[d.getDay()]})`; };
 const fmtEn = (s) => parseYmd(s).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
