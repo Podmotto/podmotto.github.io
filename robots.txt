@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /admin/
 
-Sitemap: https://podmotto.github.io/sitemap.xml
+Sitemap: https://podmotto.com/sitemap.xml

@@ -167,7 +167,7 @@
         </div>
         <label>今週のひとこと(日本語)</label><textarea id="wkIntroJa" style="min-height:60px" placeholder="例: 今週は、ヨーロッパの選挙から、流行語まで。"></textarea>
         <label>This week in a line (English)</label><textarea id="wkIntroEn" style="min-height:60px"></textarea>
-        <label>ピックアップ(日本語。1 本ずつ、1 行に 1 つ。リンクを含める)</label><textarea id="wkPickJa" style="min-height:70px" placeholder="「題名」(番組名) https://podmotto.github.io/e/?コード — ひとこと"></textarea>
+        <label>ピックアップ(日本語。1 本ずつ、1 行に 1 つ。リンクを含める)</label><textarea id="wkPickJa" style="min-height:70px" placeholder="「題名」(番組名) https://podmotto.com/e/?コード — ひとこと"></textarea>
         <label>Pick-ups (English, one per line, with the link)</label><textarea id="wkPickEn" style="min-height:70px"></textarea>
         <p><button id="wkBuild" class="primary">下書きを作る</button></p>
       </div>
@@ -826,18 +826,18 @@ function showGroup(rss, list) {
       // 2) greeting / closing in the creator's language
       const enSubj = `Messages from your listeners on Podmotto: ${title}`;
       const enIntro = `Hello,\n\nWe are Podmotto, a multilingual podcast player. Listeners of "${title}" sent you the following message(s). Names are as entered by the listeners (anonymous if left blank).`;
-      const enOutro = `If you would rather not receive these, just reply and let us know.\n\nPodmotto <podmotto@gmail.com>\nhttps://podmotto.github.io/`;
+      const enOutro = `If you would rather not receive these, just reply and let us know.\n\nPodmotto <podmotto@gmail.com>\nhttps://podmotto.com/`;
       let subj = enSubj, intro = enIntro, outro = enOutro;
       if (L === "ja") {
         subj = `【Podmotto】「${title}」に、聴き手から感想が届いています`;
         intro = `はじめまして。多言語ポッドキャストプレーヤー「Podmotto」です。\n「${title}」に、聴き手の方から、次のコメントが届きました。お名前は、ご本人が入力したものです(空欄の場合は、匿名です)。`;
-        outro = `今後、このようなメールが不要でしたら、このメールに、ご返信ください。\n\nPodmotto <podmotto@gmail.com>\nhttps://podmotto.github.io/ja/`;
+        outro = `今後、このようなメールが不要でしたら、このメールに、ご返信ください。\n\nPodmotto <podmotto@gmail.com>\nhttps://podmotto.com/ja/`;
       } else if (L !== "en") {
         try {
           const { data } = await db.functions.invoke("admin-translate", { body: { text: `${enSubj}\n===\n${enIntro}\n===\n${enOutro.split("\n\n")[0]}`, targets: [L] } });
           const t = data?.translations?.[L];
           const segs = t ? t.split(/\n===\n/) : [];
-          if (segs.length === 3) { subj = segs[0].trim(); intro = segs[1].trim(); outro = `${segs[2].trim()}\n\nPodmotto <podmotto@gmail.com>\nhttps://podmotto.github.io/`; }
+          if (segs.length === 3) { subj = segs[0].trim(); intro = segs[1].trim(); outro = `${segs[2].trim()}\n\nPodmotto <podmotto@gmail.com>\nhttps://podmotto.com/`; }
         } catch { /* keep English */ }
       }
       subjInput.value = subj;
@@ -1170,7 +1170,7 @@ $("saveBlocklist").onclick = async () => {
 };
 
 // ── Weekly newsletter / SNS drafts ─────────────────────────────────────
-const SITE = "https://podmotto.github.io";
+const SITE = "https://podmotto.com";
 const NOTE_URL = "https://note.com/podmotto";
 const SUBSTACK_URL = "https://podmotto.substack.com/";
 const APP_URL = "https://apps.apple.com/app/id6792033895";
