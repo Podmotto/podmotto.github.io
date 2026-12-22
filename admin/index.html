@@ -186,6 +186,15 @@
     <!-- Settings -->
     <div id="tab-settings" hidden>
       <div class="card">
+        <h2>番組の非表示</h2>
+        <p class="hint">非表示にした番組は、検索、Discover、話題、Today's Curiosity など、アプリのどこにも出ません(エピソードも、一覧に出なくなります)。いつでも、再表示できます。</p>
+        <div class="row"><div style="flex:1"><label>番組名で探す</label><input id="hdQuery" placeholder="例: Power Pizza"></div><button id="hdSearch" class="fit">探す</button></div>
+        <h3 style="font-size:14px;margin:14px 0 4px">いま非表示の番組</h3>
+        <div id="hdHidden"></div>
+        <h3 style="font-size:14px;margin:14px 0 4px">検索結果</h3>
+        <div id="hdResults"><p class="hint">番組名を入れて、「探す」を押してください。</p></div>
+      </div>
+      <div class="card">
         <h2>番組のジャンル(AI の判定の確認と修正)</h2>
         <p class="hint">Discover の「好きなジャンル」の枠が、使います。AI が付けたジャンルは、ここで直せます(直すと、手で付けたものとして、残ります)。主ジャンルと、2 つ目(任意)を選べます。</p>
         <div class="row">
@@ -304,7 +313,7 @@ document.querySelectorAll(".tabs button").forEach((b) => (b.onclick = () => {
   for (const t of ["curiosity", "comments", "weekly", "metrics", "curator", "settings"]) $("tab-" + t).hidden = b.dataset.tab !== t;
   if (b.dataset.tab === "comments") loadComments();
   if (b.dataset.tab === "metrics") loadMetrics();
-  if (b.dataset.tab === "settings") loadGenres();
+  if (b.dataset.tab === "settings") { loadGenres(); loadHidden(); }
 }));
 
 
@@ -1699,6 +1708,38 @@ async function loadGenres() {
         h("span", { class: "fit hint", style: "width:34px;margin:0" }, r.genre_source === "ai" ? "AI" : "手"));
     }));
 }
+// ── Hide / show a podcast ──
+function hideRow(r, reload) {
+  const hidden = r.moderation_status === "hidden";
+  const btn = h("button", { class: hidden ? "fit" : "fit danger" }, hidden ? "再表示" : "非表示にする");
+  btn.onclick = async () => {
+    if (!hidden && !confirm(`「${r.title}」を非表示にします(エピソードも、アプリのどこにも出なくなります)。よろしいですか?`)) return;
+    btn.disabled = true;
+    const { error } = await db.rpc("admin_set_podcast_hidden", { p_podcast: r.id, p_hidden: !hidden });
+    if (error) { btn.disabled = false; return toast("変更できませんでした: " + error.message, true); }
+    toast(hidden ? "再表示しました。" : "非表示にしました。"); reload();
+  };
+  return h("div", { class: "row", style: "padding:4px 0;border-bottom:1px solid var(--line)" },
+    h("span", { style: "flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, `${r.title}  (${r.language || "?"})`),
+    h("span", { class: "fit hint", style: "margin:0" }, hidden ? "非表示中" : "表示中"), btn);
+}
+async function loadHidden() {
+  const { data, error } = await db.from("podcasts").select("id,title,language,moderation_status").eq("moderation_status", "hidden").order("title").limit(200);
+  const box = $("hdHidden");
+  if (error) return box.replaceChildren(h("p", { class: "hint" }, "取得できませんでした: " + error.message));
+  box.replaceChildren(...(data.length ? data.map((r) => hideRow(r, () => { loadHidden(); searchHide(); })) : [h("p", { class: "hint" }, "ありません。")]));
+}
+async function searchHide() {
+  const term = $("hdQuery").value.trim().replace(/[%,()]/g, " ");
+  const box = $("hdResults");
+  if (term.length < 2) return box.replaceChildren(h("p", { class: "hint" }, "2 文字以上で入力してください。"));
+  const { data, error } = await db.from("podcasts").select("id,title,language,moderation_status").ilike("title", `%${term}%`).order("title").limit(30);
+  if (error) return box.replaceChildren(h("p", { class: "hint" }, "取得できませんでした: " + error.message));
+  box.replaceChildren(...(data.length ? data.map((r) => hideRow(r, () => { loadHidden(); searchHide(); })) : [h("p", { class: "hint" }, "見つかりませんでした。")]));
+}
+$("hdSearch").onclick = searchHide;
+$("hdQuery").addEventListener("keydown", (e) => e.key === "Enter" && searchHide());
+
 $("gnFilter").addEventListener("change", loadGenres); $("gnSource").addEventListener("change", loadGenres);
 $("gnQuery").addEventListener("input", (() => { let t; return () => { clearTimeout(t); t = setTimeout(loadGenres, 350); }; })());
 
