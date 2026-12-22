@@ -143,7 +143,7 @@
         <div id="picked"></div>
         <label>エピソードを追加する</label>
         <div class="row"><input id="q" placeholder="キーワード / Apple Podcasts の URL / RSS の URL / Podmotto のリンク / 音声ファイルの URL"><button id="searchBtn" class="fit primary">探す</button></div>
-        <p class="hint" style="margin:4px 0 0">キーワードは、DB の原題・番組名と、Apple Podcasts 全体から探します。URL のあとに空白とキーワードを足すと、その番組の中で絞り込めます(RSS・Apple の番組 URL)。</p>
+        <p class="hint" style="margin:4px 0 0">キーワードは、DB の原題・番組名・概要欄(原文)と、Apple Podcasts 全体から探します。大文字小文字、ハイフン、空白の違いは、気にしなくて大丈夫です。URL のあとに空白とキーワードを足すと、その番組の中で絞り込めます(RSS・Apple の番組 URL)。</p>
         <div id="results"></div>
 
         <p style="margin-top:20px" class="row">
@@ -1083,12 +1083,19 @@ async function remote(body, label) {
 
 async function keywordSearch(raw) {
   const term = raw.replace(/[%,()]/g, " ").trim();
+  // Words may be separated by anything (PRO-ВИНО, PRO ВИНО, pro–вино all find each other); case is ignored.
+  const pat = "%" + term.split(/[\s\-\u2010-\u2015_.:·・/]+/).filter(Boolean).join("%") + "%";
   const cols = "title, audio_url, image_url, pub_date, duration_seconds, language, podcasts(title, language, image_url)";
-  const byTitle = db.from("episodes").select(cols).ilike("title", `%${term}%`).not("audio_url", "is", null)
+  const byTitle = db.from("episodes").select(cols).ilike("title", pat).not("audio_url", "is", null)
     .order("pub_date", { ascending: false }).limit(15);
-  const showsQ = db.from("podcasts").select("id").ilike("title", `%${term}%`).limit(10);
+  const showsQ = db.from("podcasts").select("id").ilike("title", pat).limit(10);
+  // Description text (original language; needs a word that is in the description itself).
+  const byDesc = term.length >= 2
+    ? db.from("episodes").select(cols).ilike("description", pat).not("audio_url", "is", null)
+        .order("pub_date", { ascending: false }).limit(15)
+    : Promise.resolve({ data: [] });
   const apple = callFn({ apple_search: raw }).catch((e) => ({ error: e.message ?? String(e) }));
-  const [a, shows] = await Promise.all([byTitle, showsQ]);
+  const [a, shows, d] = await Promise.all([byTitle, showsQ, byDesc]);
   if (a.error) throw a.error;
   let b = { data: [] };
   if (shows.data?.length) {
@@ -1096,10 +1103,13 @@ async function keywordSearch(raw) {
       .not("audio_url", "is", null).order("pub_date", { ascending: false }).limit(15);
   }
   const seen = new Set();
-  const dbRows = [...a.data, ...(b.data ?? [])].filter((e) => !seen.has(e.audio_url) && seen.add(e.audio_url)).slice(0, 25)
-    .map((e) => resultRow({ title: e.title, audio_url: e.audio_url, image_url: e.image_url ?? e.podcasts?.image_url,
-      podcast_title: e.podcasts?.title, podcast_language: e.language ?? e.podcasts?.language, pub_date: e.pub_date, duration_seconds: e.duration_seconds }));
+  const toRow = (e) => resultRow({ title: e.title, audio_url: e.audio_url, image_url: e.image_url ?? e.podcasts?.image_url,
+    podcast_title: e.podcasts?.title, podcast_language: e.language ?? e.podcasts?.language, pub_date: e.pub_date, duration_seconds: e.duration_seconds });
+  const dbRows = [...a.data, ...(b.data ?? [])].filter((e) => !seen.has(e.audio_url) && seen.add(e.audio_url)).slice(0, 25).map(toRow);
   section("データベース(原題・番組名)", dbRows, "データベースには、該当がありません。");
+  const descRows = (d.data ?? []).filter((e) => !seen.has(e.audio_url) && seen.add(e.audio_url)).map(toRow);
+  if (d.error) section("データベース(概要欄)", [], "概要欄の検索に失敗しました: " + d.error.message);
+  else if (descRows.length) section("データベース(概要欄に含まれる)", descRows, "");
 
   const ap = await apple;
   if (ap.error) section("Apple Podcasts(世界中のエピソード)", [], "Apple の検索に失敗しました: " + ap.error);
