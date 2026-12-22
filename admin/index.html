@@ -1100,25 +1100,22 @@ async function showSharedLink(code) {
   })], "");
 }
 
-/** Translate the keyword into the languages the library has, then look for it in those languages' titles and descriptions. */
-async function translatedSearch(term, seen, cols, toRow) {
-  if (term.length < 2 || term.length > 60) return;
+const PER_LANG = 5;   // at most this many episodes per language (country) in the results
+const APPLE_STORE = { en: "us", ru: "ru", de: "de", fr: "fr", es: "es", it: "it", pt: "br", nl: "nl", sv: "se", no: "no", da: "dk",
+  pl: "pl", tr: "tr", zh: "cn", ko: "kr", ja: "jp", uk: "ua", cs: "cz", fi: "fi", el: "gr" };
+const LANG_NAME = { en: "English", ru: "ロシア語", de: "ドイツ語", fr: "フランス語", es: "スペイン語", it: "イタリア語", pt: "ポルトガル語", nl: "オランダ語", sv: "スウェーデン語", no: "ノルウェー語", da: "デンマーク語", pl: "ポーランド語", tr: "トルコ語", zh: "中国語", ko: "韓国語", ja: "日本語", uk: "ウクライナ語", cs: "チェコ語", fi: "フィンランド語", el: "ギリシャ語" };
+const langLabel = (l) => LANG_NAME[l] ?? l;
+
+/** Keep at most PER_LANG per language (first come, first kept). */
+function capPerLang(items, langOf, counts) {
+  return items.filter((e) => { const l = langOf(e) || "?"; counts[l] = (counts[l] || 0) + 1; return counts[l] <= PER_LANG; });
+}
+
+/** The keyword translated into the library's languages; null if the translation failed. */
+async function translateKeyword(term) {
+  if (term.length < 2 || term.length > 60) return null;
   const { data, error } = await db.functions.invoke("admin-translate", { body: { text: term, keyword: true } });
-  const tr = data?.translations;
-  if (error || !tr) return section("他の言語での検索", [], "キーワードを翻訳できませんでした。");
-  const clean = (x) => String(x).replace(/[%,()*"\\]/g, " ").trim();
-  const jobs = Object.entries(tr).map(([lang, w]) => [lang, clean(w)])
-    .filter(([lang, w]) => w.length >= 2 && w.toLowerCase() !== term.toLowerCase());
-  const found = await Promise.all(jobs.map(async ([lang, w]) => {
-    const { data: rows } = await db.from("episodes").select(cols).eq("language", lang)
-      .or(`title.ilike.%${w}%,description.ilike.%${w}%`).not("audio_url", "is", null)
-      .order("pub_date", { ascending: false }).limit(4);
-    return { lang, w, rows: rows ?? [] };
-  }));
-  const used = found.filter((f) => f.rows.length).map((f) => `${f.lang}: ${f.w}`).join("  ");
-  const rows = [];
-  for (const f of found) for (const e of f.rows) if (!seen.has(e.audio_url)) { seen.add(e.audio_url); rows.push(toRow(e)); }
-  section(`他の言語での検索(${used || "該当なし"})`, rows, "他の言語でも、該当がありませんでした。");
+  return error || !data?.translations ? null : data.translations;
 }
 
 async function keywordSearch(raw) {
@@ -1126,37 +1123,79 @@ async function keywordSearch(raw) {
   // Words may be separated by anything (PRO-ВИНО, PRO ВИНО, pro–вино all find each other); case is ignored.
   const pat = "%" + term.split(/[\s\-\u2010-\u2015_.:·・/]+/).filter(Boolean).join("%") + "%";
   const cols = "title, audio_url, image_url, pub_date, duration_seconds, language, podcasts(title, language, image_url)";
-  const byTitle = db.from("episodes").select(cols).ilike("title", pat).not("audio_url", "is", null)
-    .order("pub_date", { ascending: false }).limit(15);
+  const langOf = (e) => e.language ?? e.podcasts?.language;
+  const toRow = (e) => resultRow({ title: e.title, audio_url: e.audio_url, image_url: e.image_url ?? e.podcasts?.image_url,
+    podcast_title: e.podcasts?.title, podcast_language: langOf(e), pub_date: e.pub_date, duration_seconds: e.duration_seconds });
+  const byTitle = db.from("episodes").select(cols).ilike("title", pat).not("audio_url", "is", null).order("pub_date", { ascending: false }).limit(40);
   const showsQ = db.from("podcasts").select("id").ilike("title", pat).limit(10);
-  // Description text (original language; needs a word that is in the description itself).
   const byDesc = term.length >= 2
-    ? db.from("episodes").select(cols).ilike("description", pat).not("audio_url", "is", null)
-        .order("pub_date", { ascending: false }).limit(15)
+    ? db.from("episodes").select(cols).ilike("description", pat).not("audio_url", "is", null).order("pub_date", { ascending: false }).limit(40)
     : Promise.resolve({ data: [] });
   const apple = callFn({ apple_search: raw }).catch((e) => ({ error: e.message ?? String(e) }));
+  const translated = translateKeyword(term);
   const [a, shows, d] = await Promise.all([byTitle, showsQ, byDesc]);
   if (a.error) throw a.error;
   let b = { data: [] };
   if (shows.data?.length) {
     b = await db.from("episodes").select(cols).in("podcast_id", shows.data.map((x) => x.id))
-      .not("audio_url", "is", null).order("pub_date", { ascending: false }).limit(15);
+      .not("audio_url", "is", null).order("pub_date", { ascending: false }).limit(40);
   }
   const seen = new Set();
-  const toRow = (e) => resultRow({ title: e.title, audio_url: e.audio_url, image_url: e.image_url ?? e.podcasts?.image_url,
-    podcast_title: e.podcasts?.title, podcast_language: e.language ?? e.podcasts?.language, pub_date: e.pub_date, duration_seconds: e.duration_seconds });
-  const dbRows = [...a.data, ...(b.data ?? [])].filter((e) => !seen.has(e.audio_url) && seen.add(e.audio_url)).slice(0, 25).map(toRow);
-  section("データベース(原題・番組名)", dbRows, "データベースには、該当がありません。");
-  const descRows = (d.data ?? []).filter((e) => !seen.has(e.audio_url) && seen.add(e.audio_url)).map(toRow);
-  if (d.error) section("データベース(概要欄)", [], "概要欄の検索に失敗しました: " + d.error.message);
-  else if (descRows.length) section("データベース(概要欄に含まれる)", descRows, "");
+  const counts = {};   // per language, shared by every section below
+  const fresh = (e) => !seen.has(e.audio_url) && seen.add(e.audio_url);
+  const main = capPerLang([...a.data, ...(b.data ?? []), ...(d.data ?? [])].filter(fresh), langOf, counts);
+  section(`データベース(題名・番組名・概要欄。言語ごとに最大 ${PER_LANG} 話)`, main.map(toRow), "データベースには、該当がありません。");
 
-  // The keyword in the library's other languages (ワイン → вин, wein, vin, …): finds foreign-language shows.
-  await translatedSearch(term, seen, cols, toRow);
+  // The keyword in the library's other languages (ワイン → вин, wein, …): foreign-language shows, 5 per language.
+  const tr = await translated;
+  if (!tr) section("他の言語での検索", [], "キーワードを翻訳できませんでした。");
+  else {
+    const clean = (x) => String(x).replace(/[%,()*"\\]/g, " ").trim();
+    const jobs = Object.entries(tr).map(([lang, w]) => [lang, clean(w)]).filter(([, w]) => w.length >= 2);
+    const found = await Promise.all(jobs.map(async ([lang, w]) => {
+      if (w.toLowerCase() === term.toLowerCase() && counts[lang] >= PER_LANG) return { lang, w, rows: [] };
+      const { data: rows } = await db.from("episodes").select(cols).eq("language", lang)
+        .or(`title.ilike.%${w}%,description.ilike.%${w}%`).not("audio_url", "is", null)
+        .order("pub_date", { ascending: false }).limit(PER_LANG + 5);
+      return { lang, w, rows: rows ?? [] };
+    }));
+    const groups = [];
+    for (const f of found) {
+      const rows = capPerLang(f.rows.filter(fresh), langOf, counts);
+      if (rows.length) groups.push({ ...f, rows });
+    }
+    if (groups.length) {
+      const wrap = h("div", {});
+      for (const g of groups) wrap.append(h("p", { class: "hint", style: "margin:10px 0 2px;font-weight:600" }, `${langLabel(g.lang)}(${g.w})`), ...g.rows.map(toRow));
+      section("他の言語での検索(データベース。言語ごとに最大 " + PER_LANG + " 話)", [wrap], "");
+    } else section("他の言語での検索(データベース)", [], "他の言語では、該当がありませんでした。");
+  }
 
+  // Apple Podcasts: one storefront per language, with the keyword in that language, 5 each.
   const ap = await apple;
+  const appleRows = [];
   if (ap.error) section("Apple Podcasts(世界中のエピソード)", [], "Apple の検索に失敗しました: " + ap.error);
-  else section("Apple Podcasts(世界中のエピソード)", ap.items.filter((e) => !seen.has(e.audio_url)).map((e) => resultRow(e)), "Apple Podcasts にも、該当がありません。");
+  else {
+    const own = ap.items.filter((e) => !seen.has(e.audio_url)).slice(0, PER_LANG);
+    own.forEach((e) => seen.add(e.audio_url));
+    section(`Apple Podcasts(入力した言葉。最大 ${PER_LANG} 話)`, own.map((e) => resultRow(e)), "Apple Podcasts にも、該当がありません。");
+  }
+  if (tr) {
+    const targets = Object.entries(tr).filter(([lang, w]) => APPLE_STORE[lang] && w && String(w).toLowerCase() !== term.toLowerCase());
+    const res = await Promise.all(targets.map(async ([lang, w]) => {
+      const r = await callFn({ apple_search: String(w), country: APPLE_STORE[lang] }).catch(() => null);
+      return { lang, w, items: (r?.items ?? []).filter((e) => !seen.has(e.audio_url)).slice(0, PER_LANG) };
+    }));
+    const wrap = h("div", {});
+    let n = 0;
+    for (const g of res) {
+      if (!g.items.length) continue;
+      g.items.forEach((e) => seen.add(e.audio_url)); n += g.items.length;
+      wrap.append(h("p", { class: "hint", style: "margin:10px 0 2px;font-weight:600" }, `${langLabel(g.lang)}(${g.w})`),
+        ...g.items.map((e) => resultRow({ ...e, podcast_language: g.lang })));
+    }
+    section("Apple Podcasts(各国のストア。国ごとに最大 " + PER_LANG + " 話)", n ? [wrap] : [], "各国のストアでも、該当がありませんでした。");
+  }
 }
 
 $("save").onclick = async () => {
