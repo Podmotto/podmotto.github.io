@@ -142,7 +142,7 @@
         <h2 style="margin-top:20px">エピソード</h2>
         <div id="picked"></div>
         <label>エピソードを追加する</label>
-        <div class="row"><input id="q" placeholder="キーワード / Apple Podcasts の URL / RSS の URL / Podmotto のリンク / 音声ファイルの URL"><button id="searchBtn" class="fit primary">探す</button></div>
+        <div class="row"><input id="q" placeholder="キーワード / Apple Podcasts の URL / RSS の URL / Podmotto の共有リンク(e.podmotto.com/…) / 音声ファイルの URL"><button id="searchBtn" class="fit primary">探す</button></div>
         <p class="hint" style="margin:4px 0 0">キーワードは、DB の原題・番組名・概要欄(原文)と、Apple Podcasts 全体から探します。大文字小文字、ハイフン、空白の違いは、気にしなくて大丈夫です。URL のあとに空白とキーワードを足すと、その番組の中で絞り込めます(RSS・Apple の番組 URL)。</p>
         <div id="results"></div>
 
@@ -997,6 +997,11 @@ async function go() {
       try { u = new URL(first); } catch { return toast("URL の形式が正しくありません。", true); }
       if (u.protocol !== "https:") return toast("https:// で始まる URL を入れてください。", true);
       if (u.hostname === "podcasts.apple.com") return await remote({ apple_url: first, q: rest }, "Apple Podcasts");
+      // Share links: https://e.podmotto.com/<code> or https://podmotto.com/e/?<code>
+      if (u.hostname === "e.podmotto.com" || (u.hostname.endsWith("podmotto.com") && u.pathname.startsWith("/e"))) {
+        const code = (u.hostname === "e.podmotto.com" ? u.pathname : (u.search.replace(/^\?(code=)?/, ""))).replace(/^\/+|\/+$/g, "").toLowerCase();
+        return await showSharedLink(code);
+      }
       if (AUDIO_EXT.test(u.pathname)) return showAudioForm(first);
       return await remote({ rss_url: first, q: rest }, "RSS");
     }
@@ -1079,6 +1084,20 @@ async function remote(body, label) {
     image_url: e.image_url ?? data.podcast.image_url,
   }));
   section(`${label}: ${data.podcast.title ?? ""}(全 ${data.total} 話のうち ${data.matched} 話が該当、新しい順に ${rows.length} 話)`, rows, "該当するエピソードがありません。");
+}
+
+/** A Podmotto share link points at one episode: look it up and offer it with an 追加 button. */
+async function showSharedLink(code) {
+  if (!/^[0-9a-f]{7,32}$/.test(code)) return toast("共有リンクの形式が正しくありません。", true);
+  const { data, error } = await db.rpc("get_shared_episode", { p_code: code });
+  if (error) throw error;
+  const sh = Array.isArray(data) ? data[0] : null;
+  if (!sh) return section("共有リンク", [], "このリンクのエピソードは、見つかりませんでした。");
+  const { data: ep } = await db.from("episodes").select("language, pub_date, duration_seconds, podcasts(language)").eq("audio_url", sh.audio_url).limit(1).maybeSingle();
+  section("共有リンクのエピソード", [resultRow({
+    title: sh.title, audio_url: sh.audio_url, image_url: sh.image_url, podcast_title: sh.podcast_title,
+    podcast_language: ep?.language ?? ep?.podcasts?.language, pub_date: ep?.pub_date, duration_seconds: ep?.duration_seconds,
+  })], "");
 }
 
 async function keywordSearch(raw) {
