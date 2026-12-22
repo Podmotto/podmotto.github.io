@@ -262,7 +262,14 @@ async function toJa(text) {
 /** A line that fills in with the Japanese translation once it arrives (nothing for Japanese text). */
 function jaNote(text, style) {
   const el = h("div", { class: "hint", style: style || "" });
-  if (text && !hasKana(text)) toJa(text).then((v) => { if (v && v !== text) el.textContent = v; });
+  if (text && !hasKana(text)) {
+    const run = () => toJa(text).then((v) => { if (v && v !== text) el.textContent = v; });
+    // Long result lists: translate a row only once it is on screen.
+    if ("IntersectionObserver" in window) {
+      const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); run(); } }, { rootMargin: "200px" });
+      io.observe(el);
+    } else run();
+  }
   return el;
 }
 /** Description preview + its Japanese translation, as elements for a list row. */
@@ -1122,10 +1129,10 @@ async function keywordSearch(raw) {
   const term = raw.replace(/[%,()]/g, " ").trim();
   // Words may be separated by anything (PRO-ВИНО, PRO ВИНО, pro–вино all find each other); case is ignored.
   const pat = "%" + term.split(/[\s\-\u2010-\u2015_.:·・/]+/).filter(Boolean).join("%") + "%";
-  const cols = "title, audio_url, image_url, pub_date, duration_seconds, language, podcasts(title, language, image_url)";
+  const cols = "title, description, audio_url, image_url, pub_date, duration_seconds, language, podcasts(title, language, image_url)";
   const langOf = (e) => e.language ?? e.podcasts?.language;
   const toRow = (e) => resultRow({ title: e.title, audio_url: e.audio_url, image_url: e.image_url ?? e.podcasts?.image_url,
-    podcast_title: e.podcasts?.title, podcast_language: langOf(e), pub_date: e.pub_date, duration_seconds: e.duration_seconds });
+    podcast_title: e.podcasts?.title, podcast_language: langOf(e), pub_date: e.pub_date, duration_seconds: e.duration_seconds, description: e.description });
   const byTitle = db.from("episodes").select(cols).ilike("title", pat).not("audio_url", "is", null).order("pub_date", { ascending: false }).limit(40);
   const showsQ = db.from("podcasts").select("id").ilike("title", pat).limit(10);
   const byDesc = term.length >= 2
