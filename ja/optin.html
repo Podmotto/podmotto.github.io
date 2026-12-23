@@ -65,8 +65,8 @@
   </div>
 
   <div class="card">
-    <label for="rss">番組の RSS フィードの URL <span style="font-weight:400;color:var(--muted)">(または Apple Podcasts のリンク)</span></label>
-    <input id="rss" type="url" placeholder="https://feeds.example.com/your-show.xml" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <label for="rss">番組名、または、Podmotto のリンク <span style="font-weight:400;color:var(--muted)">(RSS フィードの URL、Apple Podcasts のリンクでも、大丈夫です)</span></label>
+    <input id="rss" type="text" placeholder="例: Distillery Class / https://e.podmotto.com/…" autocapitalize="off" autocorrect="off" spellcheck="false">
     <div style="margin:16px 0 0;font-size:15px">
       <label style="display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:0 0 10px"><input id="optShare" type="checkbox" style="margin-top:5px"><span><b>読み上げ音声の共有</b>に同意する(一度作った読み上げ音声を、利用者の間で共有します)</span></label>
       <label style="display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:0"><input id="optFeedback" type="checkbox" style="margin-top:5px"><span><b>感想のまとめメール</b>を受け取る(聴き手が番組に書いたコメントを、週に 1 回、まとめてお送りします。配信者の言語に翻訳します)</span></label>
@@ -94,15 +94,37 @@
     spotify_unsupported: "Spotify のリンクでは、確認できません。番組の RSS フィードの URL(または Apple Podcasts のリンク)を入れてください。",
     unresolved: "そのリンクから、RSS フィードを見つけられませんでした。RSS フィードの URL を入れてください。",
     fetch_failed: "その RSS フィードを、取得できませんでした。URL を、ご確認ください。",
+    not_found: "その番組は、Podmotto に見つかりませんでした。Apple Podcasts のリンク、または、RSS フィードの URL を入れてください。",
     nothing_selected: "同意する項目を、1 つ以上、選んでください。",
     no_owner_email: "このフィードには、オーナーのメールアドレス(<itunes:owner>)が、載っていません。恐れ入りますが、podmotto@gmail.com まで、ご連絡ください。別の方法で、確認します。"
   };
   const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
+
+  // Several shows share that name: let the creator pick theirs.
+  function showCandidates(list){
+    result.innerHTML = '<b>どの番組ですか?</b><div id="cands" style="margin-top:8px"></div>';
+    const box = document.getElementById("cands");
+    list.forEach((c) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.style.cssText = "display:block;width:100%;text-align:left;margin:0 0 6px;padding:10px 12px;border:1px solid var(--line,#ddd);border-radius:10px;background:#fff;cursor:pointer";
+      b.textContent = c.title + (c.language ? "  (" + c.language + ")" : "");
+      b.onclick = () => { document.getElementById("rss").value = c.rss_url; submitRequest(); };
+      box.appendChild(b);
+    });
+  }
+  // Opened from the app (?show=<name> or ?feed=<rss url>): fill the form in.
+  (function(){
+    const q = new URLSearchParams(location.search);
+    const v = q.get("feed") || q.get("show");
+    if (v) document.getElementById("rss").value = v;
+  })();
+
   async function submitRequest(){
     const rss = document.getElementById("rss").value.trim();
     result.style.display = "block";
-    if (!rss) { result.innerHTML = '<span class="err">RSS フィードの URL を入れてください。</span>'; return; }
+    if (!rss) { result.innerHTML = '<span class="err">番組名、または、Podmotto のリンクを入れてください。</span>'; return; }
     const share = document.getElementById("optShare").checked;
     const feedback = document.getElementById("optFeedback").checked;
     if (!share && !feedback) { result.innerHTML = '<span class="err">同意する項目を、1 つ以上、選んでください。</span>'; return; }
@@ -115,6 +137,7 @@
         body: JSON.stringify({ rss_url: rss, share, feedback, lang: "ja" }),
       });
       const data = await res.json();
+      if (data.error === "choose" && data.candidates) { showCandidates(data.candidates); return; }
       if (data.ok) {
         result.innerHTML = '<span class="ok">送信しました。</span> <b>' +
           esc(data.email_masked || "フィードに記載のオーナーのアドレス") +

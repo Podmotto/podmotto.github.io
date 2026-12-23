@@ -64,8 +64,8 @@
   </div>
 
   <div class="card">
-    <label for="rss">Your podcast RSS feed URL <span style="font-weight:400;color:var(--muted)">(or Apple Podcasts link)</span></label>
-    <input id="rss" type="url" placeholder="https://feeds.example.com/your-show.xml" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <label for="rss">Your show's name, or a Podmotto link <span style="font-weight:400;color:var(--muted)">(an RSS feed URL or Apple Podcasts link works too)</span></label>
+    <input id="rss" type="text" placeholder="e.g. Distillery Class / https://e.podmotto.com/…" autocapitalize="off" autocorrect="off" spellcheck="false">
     <div style="margin:16px 0 0;font-size:15px">
       <label style="display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:0 0 10px"><input id="optShare" type="checkbox" style="margin-top:5px"><span>I agree to <b>shared voice audio</b> between listeners.</span></label>
       <label style="display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:0"><input id="optFeedback" type="checkbox" style="margin-top:5px"><span>Send me the <b>weekly digest of listener messages</b>.</span></label>
@@ -88,10 +88,31 @@
   const result = document.getElementById("result");
   const btn = document.getElementById("go");
 
+
+  // Several shows share that name: let the creator pick theirs.
+  function showCandidates(list){
+    result.innerHTML = '<b>Which show is yours?</b><div id="cands" style="margin-top:8px"></div>';
+    const box = document.getElementById("cands");
+    list.forEach((c) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.style.cssText = "display:block;width:100%;text-align:left;margin:0 0 6px;padding:10px 12px;border:1px solid var(--line,#ddd);border-radius:10px;background:#fff;cursor:pointer";
+      b.textContent = c.title + (c.language ? "  (" + c.language + ")" : "");
+      b.onclick = () => { document.getElementById("rss").value = c.rss_url; submitRequest(); };
+      box.appendChild(b);
+    });
+  }
+  // Opened from the app (?show=<name> or ?feed=<rss url>): fill the form in.
+  (function(){
+    const q = new URLSearchParams(location.search);
+    const v = q.get("feed") || q.get("show");
+    if (v) document.getElementById("rss").value = v;
+  })();
+
   async function submitRequest(){
     const rss = document.getElementById("rss").value.trim();
     result.style.display = "block";
-    if (!rss) { result.innerHTML = '<span class="err">Please enter your RSS feed URL.</span>'; return; }
+    if (!rss) { result.innerHTML = '<span class="err">Please enter your show's name or a Podmotto link.</span>'; return; }
     const share = document.getElementById("optShare").checked;
     const feedback = document.getElementById("optFeedback").checked;
     if (!share && !feedback) { result.innerHTML = '<span class="err">Please choose at least one option.</span>'; return; }
@@ -104,6 +125,7 @@
         body: JSON.stringify({ rss_url: rss, share, feedback, lang: "en" }),
       });
       const data = await res.json();
+      if (data.error === "choose" && data.candidates) { showCandidates(data.candidates); return; }
       if (data.ok) {
         result.innerHTML = '<span class="ok">Done!</span> We sent a confirmation link to <b>' +
           (data.email_masked || "the owner address in your feed") +
