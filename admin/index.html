@@ -186,6 +186,11 @@
     <!-- Settings -->
     <div id="tab-settings" hidden>
       <div class="card">
+        <h2>配信者公認の番組(Editorial の紹介文)</h2>
+        <p class="hint">配信者が、翻訳音声の共有に同意した番組です。アプリの Editorial に、紹介文つきで出ます(無料ユーザーも、高音質の翻訳を、何本でも聴けます)。日本語で書くと、保存のときに、他の言語へ自動で翻訳します。</p>
+        <div id="crList"><p class="hint">読み込み中…</p></div>
+      </div>
+      <div class="card">
         <h2>番組の非表示</h2>
         <p class="hint">非表示にした番組は、検索、Discover、話題、Today's Curiosity など、アプリのどこにも出ません(エピソードも、一覧に出なくなります)。いつでも、再表示できます。</p>
         <div class="row"><div style="flex:1"><label>番組名で探す</label><input id="hdQuery" placeholder="例: Power Pizza"></div><button id="hdSearch" class="fit">探す</button></div>
@@ -320,7 +325,7 @@ document.querySelectorAll(".tabs button").forEach((b) => (b.onclick = () => {
   for (const t of ["curiosity", "comments", "weekly", "metrics", "curator", "settings"]) $("tab-" + t).hidden = b.dataset.tab !== t;
   if (b.dataset.tab === "comments") loadComments();
   if (b.dataset.tab === "metrics") loadMetrics();
-  if (b.dataset.tab === "settings") { loadGenres(); loadHidden(); }
+  if (b.dataset.tab === "settings") { loadGenres(); loadHidden(); loadCreators(); }
 }));
 
 
@@ -1807,6 +1812,40 @@ async function loadGenres() {
         h("span", { class: "fit hint", style: "width:34px;margin:0" }, r.genre_source === "ai" ? "AI" : "手"));
     }));
 }
+// ── Creator-approved shows: blurbs for the Editorial section ──
+async function loadCreators() {
+  const box = $("crList");
+  const { data, error } = await db.rpc("admin_creator_shows");
+  if (error) return box.replaceChildren(h("p", { class: "hint" }, "取得できませんでした: " + error.message));
+  if (!data.length) return box.replaceChildren(h("p", { class: "hint" }, "まだ、同意した番組は、ありません。同意が届くと、ここに出ます。"));
+  box.replaceChildren(...data.map((r) => {
+    const ja = h("textarea", { style: "min-height:60px", placeholder: "紹介文(日本語。1〜2 文。例: 何を語る番組か、聴きどころ)" });
+    ja.value = r.blurb?.ja ?? "";
+    const note = h("span", { class: "hint", style: "margin:0" }, r.blurb ? `登録済み: ${Object.keys(r.blurb).join(", ")}` : "未登録");
+    const btn = h("button", { class: "fit primary" }, "保存(他の言語へ自動翻訳)");
+    btn.onclick = async () => {
+      const text = ja.value.trim();
+      btn.disabled = true;
+      try {
+        let blurb = null;
+        if (text) {
+          blurb = { ja: text };
+          const { data: tr, error: te } = await db.functions.invoke("admin-translate", { body: { text, source: "ja" } });
+          if (!te && tr?.translations) Object.assign(blurb, tr.translations);
+          else toast("翻訳できなかったので、日本語だけ保存します。", true);
+        }
+        const { error: e } = await db.rpc("admin_set_creator_blurb", { p_podcast: r.podcast_id, p_blurb: blurb });
+        if (e) throw e;
+        note.textContent = blurb ? `登録済み: ${Object.keys(blurb).join(", ")}` : "未登録";
+        toast("保存しました。");
+      } catch (e) { toast("保存できませんでした: " + (e.message ?? e), true); } finally { btn.disabled = false; }
+    };
+    return h("div", { style: "padding:8px 0;border-bottom:1px solid var(--line)" },
+      h("div", {}, h("b", {}, r.title), "  ", h("span", { class: "hint", style: "margin:0" }, `${r.language || "?"} ・ ${r.publisher || ""} ${r.moderation_status === "hidden" ? "・非表示中" : ""}`)),
+      ja, h("div", { class: "row" }, note, btn));
+  }));
+}
+
 // ── Hide / show a podcast ──
 function hideRow(r, reload) {
   const hidden = r.moderation_status === "hidden";
