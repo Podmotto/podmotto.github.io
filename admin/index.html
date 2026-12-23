@@ -813,11 +813,14 @@ function showGroup(rss, list) {
     try { await navigator.clipboard.writeText(`${subjInput.value}\n\n${bodyArea.value}`); toast("コピーしました。"); }
     catch { bodyArea.select(); toast("自動でコピーできませんでした。本文を選択したので、手でコピーしてください。", true); }
   };
-  const mailBtn = h("button", { class: "fit" }, "メールソフトで開く");
+  const mailBtn = h("button", { class: "fit" }, "Gmail で開く");
   mailBtn.onclick = () => {
+    // Opens a Gmail compose window in the browser (not the mail app).
     const body = bodyArea.value;
-    if (body.length > 1700) toast("本文が長いため、メールソフトには、先頭だけが入ります。「コピー」で全文を貼ってください。", true);
-    window.open(`mailto:${encodeURIComponent(toInput.value.trim())}?subject=${encodeURIComponent(subjInput.value)}&body=${encodeURIComponent(body.slice(0, 1700))}`, "_blank");
+    if (body.length > 5500) toast("本文が長いため、Gmail には、先頭だけが入ります。「コピー」で全文を貼ってください。", true);
+    const url = "https://mail.google.com/mail/?view=cm&fs=1&to=" + encodeURIComponent(toInput.value.trim()) +
+      "&su=" + encodeURIComponent(subjInput.value) + "&body=" + encodeURIComponent(body.slice(0, 5500));
+    window.open(url, "_blank", "noopener");
   };
   const closeBtn = h("button", { class: "fit" }, "閉じる"); closeBtn.onclick = () => (panel.hidden = true);
   panel.append(h("h2", { style: "margin:0 0 8px;font-size:14px" }, "メールの下書き"),
