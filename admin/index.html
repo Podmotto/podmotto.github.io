@@ -102,8 +102,8 @@
     <!-- Listener comments to creators -->
     <div id="tab-comments" hidden>
       <div class="card">
-        <div class="row"><h2 style="flex:1;margin:0">配信者へのコメント</h2><select id="cmStatus" class="fit" style="width:auto"><option value="new">新着</option><option value="sent">送信済み</option><option value="hidden">非表示</option><option value="">すべて</option></select><button id="reloadCm" class="fit">更新</button></div>
-        <p class="hint" style="margin:6px 0 0">利用者が、番組・エピソードに書いたコメントです。非公開で、他の利用者には見えません。配信者には、「感想のまとめメール」に同意した方だけに、メールで届けます(メールの準備ができるまでは、ここから手で連絡します)。</p>
+        <div class="row"><h2 style="flex:1;margin:0">配信者へのメッセージ</h2><select id="cmStatus" class="fit" style="width:auto"><option value="new">新着</option><option value="sent">送信済み</option><option value="hidden">非表示</option><option value="">すべて</option></select><button id="reloadCm" class="fit">更新</button></div>
+        <p class="hint" style="margin:6px 0 0">利用者が、番組・エピソードに書いたメッセージです。非公開で、他の利用者には見えません。配信者には、「感想のまとめメール」に同意した方だけに、メールで届けます(メールの準備ができるまでは、ここから手で連絡します)。</p>
         <div id="cmList"></div>
       </div>
     </div>
@@ -718,7 +718,7 @@ async function loadComments() {
   const { data, error } = await q;
   if (error) return toast("読み込めません: " + error.message, true);
   const box = $("cmList"); box.replaceChildren();
-  if (!data.length) return box.append(h("p", { class: "hint" }, "コメントは、ありません。"));
+  if (!data.length) return box.append(h("p", { class: "hint" }, "メッセージは、ありません。"));
   const byShow = new Map();
   for (const c of data) byShow.set(c.podcast_rss_url, [...(byShow.get(c.podcast_rss_url) ?? []), c]);
   for (const [rss, list] of byShow) box.append(showGroup(rss, list));
@@ -769,13 +769,13 @@ function showGroup(rss, list) {
     };
     const del = h("button", { class: "fit danger", style: small }, "削除");
     del.onclick = async () => {
-      if (!confirm("このコメントを削除します。元に戻せません。よろしいですか?")) return;
+      if (!confirm("このメッセージを削除します。元に戻せません。よろしいですか?")) return;
       const { error } = await db.rpc("admin_delete_comments", { p_ids: [c.id] });
       if (error) return toast("削除できません: " + error.message, true);
       loadComments();
     };
     const meta = [
-      c.scope === "episode" ? "エピソード: " + (c.episode_title ?? "") : "番組へのコメント",
+      c.scope === "episode" ? "エピソード: " + (c.episode_title ?? "") : "番組へのメッセージ",
       (c.author_name ?? "匿名") + " " + flagOf(c.country) + (c.country ? " " + c.country : ""),
       c.ui_lang ? "書かれた言語 " + c.ui_lang : "", new Date(c.created_at).toLocaleString("ja-JP"),
       c.status === "sent" ? "送信済み" : c.status === "hidden" ? "非表示" : "",
@@ -827,7 +827,7 @@ function showGroup(rss, list) {
   const draft = h("button", { class: "primary fit" }, "メールの下書きを作る");
   draft.onclick = async () => {
     const sel = list.filter((c) => picked.has(c.id));
-    if (!sel.length) return toast("送るコメントに、チェックを入れてください。", true);
+    if (!sel.length) return toast("送るメッセージに、チェックを入れてください。", true);
     draft.disabled = true; draft.textContent = "作っています…";
     try {
       const L = origLang;
@@ -846,7 +846,7 @@ function showGroup(rss, list) {
       let subj = enSubj, intro = enIntro, outro = enOutro;
       if (L === "ja") {
         subj = `【Podmotto】「${title}」に、聴き手から感想が届いています`;
-        intro = `はじめまして。多言語ポッドキャストプレーヤー「Podmotto」です。\n「${title}」に、聴き手の方から、次のコメントが届きました。お名前は、ご本人が入力したものです(空欄の場合は、匿名です)。`;
+        intro = `はじめまして。多言語ポッドキャストプレーヤー「Podmotto」です。\n「${title}」に、聴き手の方から、次のメッセージが届きました。お名前は、ご本人が入力したものです(空欄の場合は、匿名です)。`;
         outro = `今後、このようなメールが不要でしたら、このメールに、ご返信ください。\n\nPodmotto <podmotto@gmail.com>\nhttps://podmotto.com/ja/`;
       } else if (L !== "en") {
         try {
