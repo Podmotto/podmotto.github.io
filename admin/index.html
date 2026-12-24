@@ -838,26 +838,28 @@ function showGroup(rss, list) {
       const EN = {
         subj: `Messages from your listeners on Podmotto: ${title}`,
         intro: `Hello, this is Podmotto, a multilingual podcast player.\nListeners of "${title}" sent you the messages below.`,
+        auto: "Messages are translated automatically.",
         name: "Name", target: "About", message: "Message", original: "Original", anon: "Anonymous",
         episode: "Episode", show: "The show",
         askTitle: "A request to the creator",
-        ask: "On Podmotto, listeners around the world can hear your show in translated voice, free of charge, once you agree. It only takes your show's name.",
+        ask: "Podmotto lets people enjoy the world's podcasts in their own language.\nIf you agree, listeners around the world can hear your show in translated voice, free of charge. It only takes your show's name.",
         outro: "If you'd rather not receive these, just reply.",
       };
       const JA = {
-        subj: `【Podmotto】「${title}」に、聴き手のメッセージが届いています`,
-        intro: `はじめまして。多言語ポッドキャストプレーヤー「Podmotto」です。\n「${title}」の聴き手から、メッセージが届きました。`,
+        subj: `【Podmotto】「${title}」にリスナーからのメッセージが届いています`,
+        intro: `こんにちは。多言語ポッドキャストプレーヤー「Podmotto」です。\n「${title}」のリスナーから、メッセージが届きました。`,
+        auto: "メッセージは自動で翻訳してお送りしています。",
         name: "名前", target: "対象", message: "メッセージ", original: "原文", anon: "匿名",
         episode: "エピソード", show: "番組全体へのメッセージ",
         askTitle: "配信者の方へのお願い",
-        ask: "同意いただくと、あなたの番組の翻訳音声を、世界のリスナーが無料で聴けます。番組名を入れるだけで、手続きできます。",
-        outro: "このメールが不要な場合は、ご返信ください。",
+        ask: "Podmotto は、世界のポッドキャストを、自分の言葉で楽しめるプレーヤーです。\nご同意いただくと、あなたの番組の翻訳音声を、世界のリスナーが無料で聴けます。番組名を入れるだけで、手続きできます。",
+        outro: "このメールが不要な場合は、そのままご返信ください。",
       };
       let W = EN;
       if (L === "ja") W = JA;
       else if (L !== "en") {
         try {
-          const keys = ["subj", "intro", "name", "target", "message", "original", "anon", "episode", "show", "askTitle", "ask", "outro"];
+          const keys = ["subj", "intro", "auto", "name", "target", "message", "original", "anon", "episode", "show", "askTitle", "ask", "outro"];
           const { data } = await db.functions.invoke("admin-translate", { body: { text: keys.map((k) => EN[k]).join("\n===\n"), targets: [L] } });
           const t = data?.translations?.[L];
           const segs = t ? t.split(/\n===\n/) : [];
@@ -869,15 +871,17 @@ function showGroup(rss, list) {
       const line = "━━━━━━━━━━━━━━━━━━";
       // One block per message: name, who it is about, the message (translated, with the original below).
       const parts = [];
+      let translatedAny = false;
       for (const c of sel) {
         const tr = c.ui_lang !== L ? await translateComment(c, L).catch(() => null) : null;
+        if (tr) translatedAny = true;
         const who = ((c.author_name ?? "").trim() || W.anon) + (c.country ? ` (${c.country})` : "");
         const where = c.scope === "episode" ? `${W.episode}: ${c.episode_title ?? ""}` : W.show;
         parts.push([line, `【${W.name}】\n${who}`, `【${W.target}】\n${where}`,
           `【${W.message}】\n${tr ?? c.body}` + (tr ? `\n\n(${W.original})\n${c.body}` : ""), line].join("\n\n"));
       }
       const subj = W.subj;
-      const intro = W.intro;
+      const intro = W.intro + (translatedAny ? `\n${W.auto}` : "");
       const outro = `【${W.askTitle}】\n${W.ask}\n${askUrl}\n\n${W.outro}\n\nPodmotto <podmotto@gmail.com>\n${siteUrl}`;
       subjInput.value = subj;
       bodyArea.value = `${intro}\n\n${parts.join("\n\n")}\n\n${outro}`;
