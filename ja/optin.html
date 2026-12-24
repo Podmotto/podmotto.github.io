@@ -31,9 +31,15 @@
      letter-spacing:-0.02em;line-height:1.12;margin:0 0 14px;}
   .sub{color:var(--muted);font-size:16px;margin:0 0 32px;}
   label{display:block;font-size:14px;font-weight:600;margin:0 0 8px;}
-  input[type=url]{width:100%;font:inherit;padding:12px 14px;border:1px solid var(--line);
-       border-radius:10px;color:var(--ink);}
-  input[type=url]:focus{outline:none;border-color:var(--green);}
+  input[type=url],input[type=text]{width:100%;box-sizing:border-box;font:inherit;font-size:18px;padding:16px 18px;border:1.5px solid var(--line);
+       border-radius:16px;color:var(--ink);background:#fff;}
+  input[type=url]:focus,input[type=text]:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 4px rgba(45,106,79,.12);}
+  #suggest{margin-top:10px;}
+  .cand{display:flex;gap:12px;align-items:center;width:100%;text-align:left;margin:0 0 8px;padding:10px 12px;border:1.5px solid var(--line);border-radius:14px;background:#fff;color:var(--ink);font-weight:500;}
+  .cand:hover{border-color:var(--green);}
+  .cand.on{border-color:var(--green);background:rgba(45,106,79,.08);}
+  .cand img{width:44px;height:44px;border-radius:8px;object-fit:cover;background:#eee;flex:none;}
+  .cand small{display:block;font-weight:400;color:var(--muted);}
   button{font:inherit;font-weight:600;cursor:pointer;border:none;border-radius:999px;
          background:var(--green);color:#fff;padding:12px 22px;margin-top:16px;}
   button:disabled{opacity:.5;cursor:default;}
@@ -67,6 +73,7 @@
   <div class="card">
     <label for="rss">番組名、または、Podmotto のリンク <span style="font-weight:400;color:var(--muted)">(RSS フィードの URL、Apple Podcasts のリンクでも、大丈夫です)</span></label>
     <input id="rss" type="text" placeholder="例: Distillery Class / https://e.podmotto.com/…" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <div id="suggest"></div>
     <div style="margin:16px 0 0;font-size:15px">
       <label style="display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:0 0 10px"><input id="optShare" type="checkbox" style="margin-top:5px"><span><b>読み上げ音声の共有</b>に同意する(一度作った読み上げ音声を、利用者の間で共有します)</span></label>
       <label style="display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:0"><input id="optFeedback" type="checkbox" style="margin-top:5px"><span><b>感想のまとめメール</b>を受け取る(聴き手が番組に書いたメッセージを、週に 1 回、まとめてお送りします。配信者の言語に翻訳します)</span></label>
@@ -121,8 +128,43 @@
     if (v) document.getElementById("rss").value = v;
   })();
 
+
+  // Live suggestions while a show name is typed; the matched show is selected for approval.
+  let chosen = null;           // { title, rss_url }
+  let sTimer = null;
+  const suggest = document.getElementById("suggest");
+  function renderSuggest(list){
+    suggest.innerHTML = "";
+    list.forEach((c) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "cand" + (chosen && chosen.rss_url === c.rss_url ? " on" : "");
+      const img = document.createElement("img"); if (c.image_url && /^https:/.test(c.image_url)) img.src = c.image_url; img.alt = "";
+      const t = document.createElement("span"); t.textContent = c.title;
+      if (c.language) { const sm = document.createElement("small"); sm.textContent = c.language; t.appendChild(sm); }
+      b.append(img, t);
+      b.onclick = () => { chosen = c; document.getElementById("rss").value = c.title; renderSuggest(list); };
+      suggest.appendChild(b);
+    });
+  }
+  document.getElementById("rss").addEventListener("input", (e) => {
+    const v = e.target.value.trim();
+    chosen = null; clearTimeout(sTimer);
+    if (v.length < 2 || /[:\/]/.test(v) || /\.[a-z]{2,}/i.test(v)) { suggest.innerHTML = ""; return; }
+    sTimer = setTimeout(async () => {
+      try {
+        const res = await fetch(ENDPOINT, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ search: v }) });
+        const data = await res.json();
+        const list = data.candidates || [];
+        if (document.getElementById("rss").value.trim() !== v) return;   // the text changed meanwhile
+        if (list.length === 1) chosen = list[0];                          // a single hit is the show
+        renderSuggest(list);
+      } catch (_) { /* suggestions are optional */ }
+    }, 300);
+  });
+
   async function submitRequest(){
-    const rss = document.getElementById("rss").value.trim();
+    const typed = document.getElementById("rss").value.trim();
+    const rss = (chosen && typed === chosen.title) ? chosen.rss_url : typed;
     result.style.display = "block";
     if (!rss) { result.innerHTML = '<span class="err">番組名、または、Podmotto のリンクを入れてください。</span>'; return; }
     const share = document.getElementById("optShare").checked;
