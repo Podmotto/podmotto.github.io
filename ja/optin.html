@@ -66,7 +66,7 @@
     <b>同意いただく内容</b>
     <ul class="steps" style="margin:10px 0 0;padding-left:20px">
       <li><b>読み上げ音声の共有</b>: AI が作った翻訳音声を、リスナー全員で共有します。費用が抑えられ、誰でも無料で聴けます。</li>
-      <li><b>メッセージのまとめメール(任意)</b>: 聴き手のメッセージを、週に一度、日本語に訳してお送りします。</li>
+      <li><b>メッセージの受け取り(任意)</b>: 聴き手のメッセージを、日本語に訳してお送りします。</li>
       <li>元の音声は、配信元から直接再生します。再配布はしません。</li>
       <li>文字起こしと翻訳の文章は、公開しません。当社が保存するのは、作られた翻訳音声です。</li>
       <li>同意は番組ごとです。停止や変更は <a href="mailto:podmotto@gmail.com">podmotto@gmail.com</a> へ。</li>
@@ -79,11 +79,11 @@
     <div id="suggest"></div>
     <div style="margin:16px 0 0;font-size:15px">
       <label style="display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:0 0 10px"><input id="optShare" type="checkbox" style="margin-top:5px"><span><b>読み上げ音声を共有する</b></span></label>
-      <label style="display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:0"><input id="optFeedback" type="checkbox" style="margin-top:5px"><span><b>メッセージのまとめメールを受け取る</b></span></label>
+      <label style="display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:0"><input id="optFeedback" type="checkbox" style="margin-top:5px"><span><b>聴き手のメッセージを受け取る</b></span></label>
     </div>
     <button id="go" onclick="submitRequest()">確認メールを送る</button>
     <ol class="steps" style="margin-top:18px">
-      <li>番組の RSS に載っているメールアドレスへ、確認メールを送ります(英語で届きます)。</li>
+      <li>番組の RSS に載っているメールアドレスへ、確認メールを送ります。</li>
       <li>メールのリンクを開くと、同意が完了します。</li>
     </ol>
   </div>
@@ -185,7 +185,7 @@
       if (data.ok) {
         result.innerHTML = '<span class="ok">確認メールを送りました。</span> <b>' +
           esc(data.email_masked || "フィードに記載のオーナーのアドレス") +
-          '</b> のメールのリンクを開くと、同意が完了します(メールは英語です)。' +
+          '</b> のメールのリンクを開くと、同意が完了します。' +
           (data.in_catalog ? "" : "<br><br><small>この番組は、まだ Podmotto にありません。登録され次第、有効にします。</small>");
       } else {
         result.innerHTML = '<span class="err">' + esc(ERRORS[data.error] || "うまくいきませんでした。時間をおいて、もう一度お試しください。") + '</span>';

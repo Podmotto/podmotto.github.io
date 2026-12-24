@@ -834,33 +834,53 @@ function showGroup(rss, list) {
     draft.disabled = true; draft.textContent = "作っています…";
     try {
       const L = origLang;
-      // 1) comments in the creator's language
+      // Wording in the creator's language: ja and en are written by hand, the rest is translated from English.
+      const EN = {
+        subj: `Messages from your listeners on Podmotto: ${title}`,
+        intro: `Hello, this is Podmotto, a multilingual podcast player.\nListeners of "${title}" sent you the messages below.`,
+        name: "Name", target: "About", message: "Message", original: "Original", anon: "Anonymous",
+        episode: "Episode", show: "The show",
+        askTitle: "A request to the creator",
+        ask: "On Podmotto, listeners around the world can hear your show in translated voice, free of charge, once you agree. It only takes your show's name.",
+        outro: "If you'd rather not receive these, just reply.",
+      };
+      const JA = {
+        subj: `【Podmotto】「${title}」に、聴き手のメッセージが届いています`,
+        intro: `はじめまして。多言語ポッドキャストプレーヤー「Podmotto」です。\n「${title}」の聴き手から、メッセージが届きました。`,
+        name: "名前", target: "対象", message: "メッセージ", original: "原文", anon: "匿名",
+        episode: "エピソード", show: "番組全体へのメッセージ",
+        askTitle: "配信者の方へのお願い",
+        ask: "同意いただくと、あなたの番組の翻訳音声を、世界のリスナーが無料で聴けます。番組名を入れるだけで、手続きできます。",
+        outro: "このメールが不要な場合は、ご返信ください。",
+      };
+      let W = EN;
+      if (L === "ja") W = JA;
+      else if (L !== "en") {
+        try {
+          const keys = ["subj", "intro", "name", "target", "message", "original", "anon", "episode", "show", "askTitle", "ask", "outro"];
+          const { data } = await db.functions.invoke("admin-translate", { body: { text: keys.map((k) => EN[k]).join("\n===\n"), targets: [L] } });
+          const t = data?.translations?.[L];
+          const segs = t ? t.split(/\n===\n/) : [];
+          if (segs.length === keys.length) { W = {}; keys.forEach((k, i) => (W[k] = segs[i].trim())); }
+        } catch { /* keep English */ }
+      }
+      const askUrl = L === "ja" ? "https://podmotto.com/ja/optin.html" : "https://podmotto.com/optin.html";
+      const siteUrl = L === "ja" ? "https://podmotto.com/ja/" : "https://podmotto.com/";
+      const line = "━━━━━━━━━━━━━━━━━━";
+      // One block per message: name, who it is about, the message (translated, with the original below).
       const parts = [];
       for (const c of sel) {
         const tr = c.ui_lang !== L ? await translateComment(c, L).catch(() => null) : null;
-        const who = (c.author_name ?? "") + (c.country ? ` (${c.country})` : "");
-        const where = c.scope === "episode" ? `Episode: ${c.episode_title ?? ""}` : "About the show";
-        parts.push([`■ ${where}`, who.trim() || "—", tr ? `${tr}\n\n[Original]\n${c.body}` : c.body].filter(Boolean).join("\n"));
+        const who = ((c.author_name ?? "").trim() || W.anon) + (c.country ? ` (${c.country})` : "");
+        const where = c.scope === "episode" ? `${W.episode}: ${c.episode_title ?? ""}` : W.show;
+        parts.push([line, `【${W.name}】\n${who}`, `【${W.target}】\n${where}`,
+          `【${W.message}】\n${tr ?? c.body}` + (tr ? `\n\n(${W.original})\n${c.body}` : ""), line].join("\n\n"));
       }
-      // 2) greeting / closing in the creator's language
-      const enSubj = `Messages from your listeners on Podmotto: ${title}`;
-      const enIntro = `Hello,\n\nWe are Podmotto, a multilingual podcast player. Listeners of "${title}" sent you the following message(s). Names are as entered by the listeners (anonymous if left blank).`;
-      const enOutro = `If you would rather not receive these, just reply and let us know.\n\nPodmotto <podmotto@gmail.com>\nhttps://podmotto.com/`;
-      let subj = enSubj, intro = enIntro, outro = enOutro;
-      if (L === "ja") {
-        subj = `【Podmotto】「${title}」に、聴き手から感想が届いています`;
-        intro = `はじめまして。多言語ポッドキャストプレーヤー「Podmotto」です。\n「${title}」に、聴き手の方から、次のメッセージが届きました。お名前は、ご本人が入力したものです(空欄の場合は、匿名です)。`;
-        outro = `今後、このようなメールが不要でしたら、このメールに、ご返信ください。\n\nPodmotto <podmotto@gmail.com>\nhttps://podmotto.com/ja/`;
-      } else if (L !== "en") {
-        try {
-          const { data } = await db.functions.invoke("admin-translate", { body: { text: `${enSubj}\n===\n${enIntro}\n===\n${enOutro.split("\n\n")[0]}`, targets: [L] } });
-          const t = data?.translations?.[L];
-          const segs = t ? t.split(/\n===\n/) : [];
-          if (segs.length === 3) { subj = segs[0].trim(); intro = segs[1].trim(); outro = `${segs[2].trim()}\n\nPodmotto <podmotto@gmail.com>\nhttps://podmotto.com/`; }
-        } catch { /* keep English */ }
-      }
+      const subj = W.subj;
+      const intro = W.intro;
+      const outro = `【${W.askTitle}】\n${W.ask}\n${askUrl}\n\n${W.outro}\n\nPodmotto <podmotto@gmail.com>\n${siteUrl}`;
       subjInput.value = subj;
-      bodyArea.value = `${intro}\n\n${parts.join("\n\n---\n\n")}\n\n${outro}`;
+      bodyArea.value = `${intro}\n\n${parts.join("\n\n")}\n\n${outro}`;
       draftNote.textContent = `${origName} で作りました(番組の言語)。送る前に、必ず目で確認してください。` + (toInput.value.trim() ? "" : " 宛先が空です。「配信者のメールを調べる」を押すか、手で入力してください。");
       panel.hidden = false; panel.scrollIntoView({ behavior: "smooth", block: "center" });
     } catch (e) { toast("下書きを作れません: " + (e.message ?? e), true); }
