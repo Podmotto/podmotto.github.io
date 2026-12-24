@@ -148,6 +148,9 @@ footer{border-top:1px solid var(--line); padding:48px 0;}
 .foot-links a{font-size:14px; color:var(--muted);}
 .foot-links a:hover{color:var(--ink);}
 .foot .brand{font-size:16px;}
+.social{display:flex; gap:10px; align-items:center;}
+.social a{display:inline-flex; width:38px; height:38px; align-items:center; justify-content:center; border:1px solid var(--line); border-radius:50%; color:var(--muted);}
+.social a:hover{color:var(--ink); border-color:var(--ink);}
 .copyright{font-size:13px; color:var(--faint); width:100%;}
 
 /* ---- Legal / long-form pages (privacy, terms) ---- */
