@@ -1285,6 +1285,7 @@ const SITE = "https://podmotto.com";
 const NOTE_URL = "https://note.com/podmotto";
 const SUBSTACK_URL = "https://podmotto.substack.com/";
 const APP_URL = "https://apps.apple.com/app/id6792033895";
+const APP_URL_JA = "https://apps.apple.com/jp/app/podmotto/id6792033895";
 // Short, link-preview friendly URL (Cloudflare Worker e.podmotto.com -> Supabase function "e"); people are sent on to SITE/e/?code.
 const epUrl = (e) => (e && e.code ? `https://e.podmotto.com/${e.code}` : "");
 const parseYmd = (s) => new Date(s + "T00:00:00");
@@ -1349,7 +1350,7 @@ function buildNewsletter(dg, ja, extra) {
     L.push("", ja ? "## ピックアップ" : "## Pick-ups", "", ...extra.pick.trim().split("\n").filter(Boolean).map((x) => `- ${x.replace(/^[-・]\s*/, "")}`));
   }
   L.push("", ja ? "## Podmotto を使ってみる" : "## Try Podmotto", "",
-    ja ? `世界のポッドキャストを、あなたの言葉で。App Store: ${APP_URL}` : `The world's podcasts, in your language. App Store: ${APP_URL}`);
+    ja ? `世界のポッドキャストを、あなたの言葉で。App Store: ${APP_URL_JA}` : `The world's podcasts, in your language. App Store: ${APP_URL}`);
   L.push("", "---", "",
     ja ? `配信者のみなさまへ: Podmotto は、みなさんの音声を、配信元から、そのまま再生します。読み上げの有効化や、リスナーからの感想の受け取りは、こちらから: ${SITE}/ja/optin.html`
        : `To podcast creators: Podmotto plays your original audio straight from your own hosting. To enable high-quality voice for your show, or to receive listener messages, see: ${SITE}/optin.html`);
