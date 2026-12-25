@@ -110,6 +110,12 @@
 
     <!-- Guest Curator -->
     <div id="tab-curator" hidden>
+      <div id="apps" class="card">
+        <h2 style="margin:0 0 6px">応募(Web フォームから)</h2>
+        <p class="hint" style="margin:0 0 8px">podmotto.com/curator.html から届いた応募です。公開はされません。「号にする」で、内容を入れた新しい号の編集画面が開きます。</p>
+        <div id="appList"></div>
+      </div>
+
       <div id="list" class="card">
         <div class="row"><h2 style="flex:1;margin:0">号の一覧</h2><button id="newIssue" class="primary fit">新しい号</button></div>
         <div id="issues"></div>
@@ -303,7 +309,7 @@ async function boot() {
   }
   $("who").textContent = session.user.email;
   $("login").hidden = true; $("app").hidden = false; $("logout").hidden = false;
-  await Promise.all([loadIssues(), loadBlocklist(), loadGeneric(), loadCuriosity()]);
+  await Promise.all([loadIssues(), loadApps(), loadBlocklist(), loadGeneric(), loadCuriosity()]);
 }
 function showLogin() { $("login").hidden = false; $("app").hidden = true; $("logout").hidden = true; $("who").textContent = ""; }
 
@@ -905,6 +911,52 @@ function showGroup(rss, list) {
     status, rows,
     h("div", { class: "row", style: "justify-content:flex-end;gap:8px;margin-top:10px;flex-wrap:wrap" }, sentBtn, draft),
     panel);
+}
+
+// ── Guest Curator: applications from the web form ──────────────────────
+const APP_STATUS = { new: "新着", accepted: "対応済み", declined: "見送り" };
+async function loadApps() {
+  const { data, error } = await db.from("curator_applications").select("*").order("created_at", { ascending: false }).limit(100);
+  if (error) return toast("応募を読み込めません: " + error.message, true);
+  const box = $("appList"); box.replaceChildren();
+  if (!data.length) box.append(h("p", { class: "hint" }, "まだ応募はありません。"));
+  for (const a of data) {
+    const eps = (a.episodes || []).map((e, i) => h("li", {}, `${e.show || ""} / ${e.title || ""}`, e.note ? h("div", { class: "hint" }, e.note) : ""));
+    const link = a.url ? (/^https?:\/\//i.test(a.url) ? h("a", { href: a.url, target: "_blank", rel: "noopener" }, a.url) : a.url) : "";
+    const body = h("div", { style: "padding:6px 0 12px 56px;font-size:14px;line-height:1.6" },
+      a.title ? h("div", {}, h("b", {}, "肩書き: "), a.title) : "",
+      a.profile ? h("div", {}, h("b", {}, "プロフィール: "), a.profile) : "",
+      link ? h("div", {}, h("b", {}, "URL: "), link) : "",
+      a.theme ? h("div", {}, h("b", {}, "テーマ: "), a.theme) : "",
+      a.comment ? h("div", {}, h("b", {}, "コメント: "), a.comment) : "",
+      a.email ? h("div", {}, h("b", {}, "メール: "), h("a", { href: "mailto:" + a.email }, a.email)) : "",
+      h("ol", { style: "margin:6px 0 8px;padding-left:20px" }, eps),
+      h("div", { class: "row", style: "gap:8px;flex-wrap:wrap" },
+        h("button", { class: "fit primary", onclick: () => applicationToIssue(a) }, "号にする"),
+        ...Object.entries(APP_STATUS).filter(([k]) => k !== a.status).map(([k, label]) =>
+          h("button", { class: "fit", onclick: async () => {
+            const { error } = await db.from("curator_applications").update({ status: k }).eq("id", a.id);
+            if (error) return toast("更新できません: " + error.message, true);
+            loadApps();
+          } }, label + "にする"))));
+    body.hidden = true;
+    box.append(h("div", {},
+      h("div", { class: "item", style: "cursor:pointer", onclick: () => (body.hidden = !body.hidden) },
+        h("img", { src: safeUrl(a.avatar_url), alt: "" }),
+        h("div", { class: "t" }, h("b", {}, a.name), h("span", {}, `${a.theme ?? ""} ・ ${new Date(a.created_at).toLocaleString("ja-JP")}`)),
+        h("span", { class: "badge" + (a.status === "new" ? " on" : "") }, APP_STATUS[a.status] || a.status)),
+      body));
+  }
+}
+// Open the issue editor pre-filled from an application. Episodes are looked up by hand with the
+// search below (the form only has show + episode name); they are listed under the search for reference.
+function applicationToIssue(a) {
+  openEditor(null);
+  $("f_name").value = a.name || ""; setAvatar(a.avatar_url || null);
+  $("f_bio").value = [a.title, a.profile].filter(Boolean).join(" / ");
+  $("f_title").value = a.theme || ""; $("f_note").value = a.comment || "";
+  const ref = (a.episodes || []).map((e) => `${e.show || ""} ${e.title || ""}`.trim());
+  if (ref.length) { $("q").value = ref[0]; toast("応募のエピソード: " + ref.join(" ・ ")); }
 }
 
 // ── Guest Curator: list ─────────────────────────────────────────────────
