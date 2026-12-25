@@ -67,15 +67,16 @@
 <body>
 <div class="wrap">
   <a class="brandbar" href="https://podmotto.com/"><img src="og-icon.png" alt="" width="44" height="44"><span>Podmotto</span></a>
-  <h1>Become a Guest Curator</h1>
-  <p class="sub">Guest Curator is a corner where one guest each week picks episodes and introduces them to Podmotto listeners.<br>If you make a podcast, please tell us about recommended episodes from your own show too.</p>
-  <div class="card" style="margin-top:0"><b>Please note</b><ul class="steps" style="margin:10px 0 0;padding-left:20px"><li>We may edit parts of what you send.</li><li>Episode audio plays directly from its source. We never redistribute it.</li></ul></div>
+  <div id="intro"><h1>Become a Guest Curator</h1>
+  <p class="sub">Guest Curator is a corner where one guest each week picks episodes and introduces them to Podmotto listeners.<br>If you make a podcast, please tell us about recommended episodes from your own show too.</p></div>
+  <div class="card" id="notes" style="margin-top:0"><b>Please note</b><ul class="steps" style="margin:10px 0 0;padding-left:20px"><li>We may edit parts of what you send.</li><li>Episode audio plays directly from its source. We never redistribute it.</li></ul></div>
 
   <form id="f" class="card" onsubmit="return send(event)">
     <h2 style="font-size:17px;margin:0 0 16px">About you</h2>
     <div class="f"><label for="name">Name (as shown)</label><input id="name" type="text" maxlength="120" required></div>
     <div class="f"><label for="role">Title</label><input id="role" type="text" maxlength="200" placeholder="e.g. Podcaster / Bookseller / Researcher"></div>
     <div class="f"><label for="profile">Profile</label><textarea id="profile" rows="3" maxlength="1500" placeholder="Two or three sentences about you."></textarea></div>
+    <div class="f"><label for="photo">Icon or photo <span class="hint">(optional)</span></label><div style="display:flex;gap:14px;align-items:center"><img id="pv" alt="" width="64" height="64" style="display:none;border-radius:12px;object-fit:cover;flex:none"><input id="photo" type="file" accept="image/*" style="font-size:14px"></div><p class="hint" style="margin:6px 0 0">Your photo, or your show's artwork. A near-square image works best.</p></div>
     <div class="f"><label for="url">URL</label><input id="url" type="text" maxlength="500" placeholder="Your show, website or social account" autocapitalize="off"></div>
 
     <h2 style="font-size:17px;margin:28px 0 16px">Theme of your selection</h2>
@@ -96,9 +97,25 @@
 </div>
 <script>
   const ENDPOINT = "https://plwdwolhqrezoackpeuo.supabase.co/functions/v1/curator-submit";
-  const LANG = "en", SENDING = "Sending…", SEND = "Send", DONE = "<span class=\"ok\">Thank you. We've received it.</span> We'll read it and get back to you.";
-  const ERRORS = {"name_required": "Please enter your name.", "episodes_required": "Please add at least one episode.", "bad_email": "Please check the e-mail address.", "server": "Something went wrong. Please try again later."};
+  const BADIMG = "We couldn't read that image. Please try another.", LANG = "en", SENDING = "Sending…", SEND = "Send", DONE = "<span class=\"ok\">Thank you. We've received it.</span> We'll contact you when it is published.";
+  const ERRORS = {"bad_photo": BADIMG, "name_required": "Please enter your name.", "episodes_required": "Please add at least one episode.", "bad_email": "Please check the e-mail address.", "server": "Something went wrong. Please try again later."};
   const PH = { show: "Show name", title: "Episode name or number", note: "Why you recommend it (optional)" };
+  let photoData = "";
+  // Shrink the picked image to at most 640 px and re-encode as JPEG, so the upload stays small.
+  document.getElementById("photo").addEventListener("change", (ev) => {
+    const f = ev.target.files[0]; photoData = "";
+    const pv = document.getElementById("pv"); pv.style.display = "none";
+    if (!f) return;
+    const img = new Image(), url = URL.createObjectURL(f);
+    img.onload = () => {
+      const k = Math.min(1, 640 / Math.max(img.width, img.height));
+      const c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      photoData = c.toDataURL("image/jpeg", 0.85); pv.src = photoData; pv.style.display = ""; URL.revokeObjectURL(url);
+    };
+    img.onerror = () => { ev.target.value = ""; alert(BADIMG); };
+    img.src = url;
+  });
   const eps = document.getElementById("eps"), result = document.getElementById("result"), btn = document.getElementById("go");
   function addEp(){
     if (eps.children.length >= 5) return;
@@ -115,10 +132,10 @@
     btn.disabled = true; btn.textContent = SENDING; result.style.display = "none";
     try {
       const res = await fetch(ENDPOINT, { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: v("name"), title: v("role"), profile: v("profile"), url: v("url"), theme: v("theme"), comment: v("comment"), episodes, email: v("email"), website: v("website"), lang: LANG }) });
+        body: JSON.stringify({ name: v("name"), title: v("role"), profile: v("profile"), url: v("url"), theme: v("theme"), comment: v("comment"), episodes, email: v("email"), website: v("website"), photo: photoData, lang: LANG }) });
       const data = await res.json();
       result.style.display = "block";
-      if (data.ok) { document.getElementById("f").style.display = "none"; result.innerHTML = DONE; }
+      if (data.ok) { for (const id of ["f", "intro"]) document.getElementById(id).style.display = "none"; result.style.marginTop = "0"; result.innerHTML = DONE; document.getElementById("notes").before(result); window.scrollTo(0, 0); }
       else result.innerHTML = '<span class="err">' + (ERRORS[data.error] || ERRORS.server) + '</span>';
     } catch (_) { result.style.display = "block"; result.innerHTML = '<span class="err">' + ERRORS.server + '</span>'; }
     finally { btn.disabled = false; btn.textContent = SEND; }
