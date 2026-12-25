@@ -78,12 +78,12 @@
     <div class="f"><label for="profile">Profile</label><textarea id="profile" rows="3" maxlength="1500" placeholder="Two or three sentences about you."></textarea></div>
     <div class="f"><label for="url">URL</label><input id="url" type="text" maxlength="500" placeholder="Your show, website or social account" autocapitalize="off"></div>
 
-    <h2 style="font-size:17px;margin:28px 0 16px">Your selection</h2>
+    <h2 style="font-size:17px;margin:28px 0 16px">Theme of your selection</h2>
     <div class="f"><label for="theme">Theme</label><input id="theme" type="text" maxlength="200" placeholder="e.g. Bookshops around the world"></div>
     <div class="f"><label for="comment">Comment</label><textarea id="comment" rows="3" maxlength="2000" placeholder="Please tell us why you chose this theme."></textarea></div>
 
     <h2 style="font-size:17px;margin:28px 0 6px">Episodes</h2>
-    <p class="hint" style="margin:0 0 12px">Please tell us about three to five episodes you recommend. A Podmotto share link, an Apple Podcasts link, or anything else is fine.</p>
+    <p class="hint" style="margin:0 0 12px">Please tell us about three to five episodes you recommend. The show name and the episode name (or number) are enough; we will look them up.</p>
     <div id="eps"></div>
     <button type="button" class="ghost" id="add" style="margin-top:0">+ Add an episode</button>
 
@@ -98,12 +98,12 @@
   const ENDPOINT = "https://plwdwolhqrezoackpeuo.supabase.co/functions/v1/curator-submit";
   const LANG = "en", SENDING = "Sending…", SEND = "Send", DONE = "<span class=\"ok\">Thank you. We've received it.</span> We'll read it and get back to you.";
   const ERRORS = {"name_required": "Please enter your name.", "episodes_required": "Please add at least one episode.", "bad_email": "Please check the e-mail address.", "server": "Something went wrong. Please try again later."};
-  const PH = { title: "Episode name", url: "Link", note: "Why you recommend it (optional)" };
+  const PH = { show: "Show name", title: "Episode name or number", note: "Why you recommend it (optional)" };
   const eps = document.getElementById("eps"), result = document.getElementById("result"), btn = document.getElementById("go");
   function addEp(){
     if (eps.children.length >= 5) return;
     const d = document.createElement("div"); d.className = "ep";
-    d.innerHTML = '<input type="text" maxlength="200" placeholder="' + PH.title + '"><input type="text" maxlength="500" placeholder="' + PH.url + '" autocapitalize="off"><textarea rows="2" maxlength="600" placeholder="' + PH.note + '"></textarea>';
+    d.innerHTML = '<input type="text" maxlength="200" placeholder="' + PH.show + '"><input type="text" maxlength="200" placeholder="' + PH.title + '"><textarea rows="2" maxlength="600" placeholder="' + PH.note + '"></textarea>';
     eps.appendChild(d);
     document.getElementById("add").style.display = eps.children.length >= 5 ? "none" : "";
   }
@@ -111,7 +111,7 @@
   const v = (id) => document.getElementById(id).value.trim();
   async function send(e){
     e.preventDefault();
-    const episodes = [...eps.children].map((d) => { const x = d.querySelectorAll("input,textarea"); return { title: x[0].value.trim(), url: x[1].value.trim(), note: x[2].value.trim() }; }).filter((x) => x.title || x.url);
+    const episodes = [...eps.children].map((d) => { const x = d.querySelectorAll("input,textarea"); return { show: x[0].value.trim(), title: x[1].value.trim(), note: x[2].value.trim() }; }).filter((x) => x.show || x.title);
     btn.disabled = true; btn.textContent = SENDING; result.style.display = "none";
     try {
       const res = await fetch(ENDPOINT, { method: "POST", headers: { "Content-Type": "application/json" },
