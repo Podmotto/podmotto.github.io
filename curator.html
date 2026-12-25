@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Podmotto — Become a Guest Curator</title>
+<meta name="description" content="Share your favourite episodes with Podmotto listeners as a Guest Curator.">
+<link rel="canonical" href="https://podmotto.com/curator.html">
+<link rel="alternate" hreflang="en" href="https://podmotto.com/curator.html">
+<link rel="alternate" hreflang="ja" href="https://podmotto.com/ja/curator.html">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Podmotto">
+<meta property="og:title" content="Podmotto — Become a Guest Curator">
+<meta property="og:description" content="Share your favourite episodes with Podmotto listeners as a Guest Curator.">
+<meta property="og:url" content="https://podmotto.com/curator.html">
+<meta property="og:image" content="https://podmotto.com/og-icon.png">
+<meta name="twitter:card" content="summary">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{ --ink:#30323a; --muted:rgba(48,50,58,.62); --line:rgba(48,50,58,.14);
+         --green:#2d6a4f; --panel:rgba(48,50,58,.04); }
+  *{box-sizing:border-box;}
+  body{margin:0;background:#fff;color:var(--ink);line-height:1.6;
+       font-family:"Inter",-apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic","Segoe UI",sans-serif;}
+  .wrap{max-width:600px;margin:0 auto;padding:56px 24px 80px;}
+  h1{font-weight:500;font-size:clamp(26px,4.4vw,36px);
+     letter-spacing:-0.02em;line-height:1.12;margin:0 0 14px;}
+  .sub{color:var(--muted);font-size:16px;margin:0 0 32px;}
+  label{display:block;font-size:14px;font-weight:600;margin:0 0 8px;}
+  input[type=url],input[type=text]{width:100%;box-sizing:border-box;font:inherit;font-size:18px;padding:16px 18px;border:1.5px solid var(--line);
+       border-radius:16px;color:var(--ink);background:#fff;}
+  input[type=url]:focus,input[type=text]:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 4px rgba(45,106,79,.12);}
+  #suggest{margin-top:10px;}
+  .cand{display:flex;gap:12px;align-items:center;width:100%;text-align:left;margin:0 0 8px;padding:10px 12px;border:1.5px solid var(--line);border-radius:14px;background:#fff;color:var(--ink);font-weight:500;}
+  .cand:hover{border-color:var(--green);}
+  .cand.on{border-color:var(--green);background:rgba(45,106,79,.08);}
+  .cand img{width:44px;height:44px;border-radius:8px;object-fit:cover;background:#eee;flex:none;}
+  .cand small{display:block;font-weight:400;color:var(--muted);}
+  button{font:inherit;font-weight:600;cursor:pointer;border:none;border-radius:999px;
+         background:var(--green);color:#fff;padding:12px 22px;margin-top:16px;}
+  button:disabled{opacity:.5;cursor:default;}
+  .card{border:1px solid var(--line);border-radius:14px;padding:22px;margin:28px 0;background:var(--panel);}
+  .steps{font-size:14.5px;color:var(--muted);}
+  .steps li{margin:6px 0;}
+  .result{display:none;margin-top:24px;font-size:15.5px;}
+  .ok{color:var(--green);font-weight:600;}
+  .err{color:#c0392b;}
+  .foot{color:var(--muted);font-size:12.5px;margin-top:40px;text-align:center;}
+  code{background:#f0f1f2;padding:1px 6px;border-radius:5px;font-size:13px;}
+  .brandbar{display:inline-flex;align-items:center;gap:12px;margin:0 0 28px;text-decoration:none;color:var(--green);}
+  .brandbar img{width:44px;height:44px;border-radius:10px;display:block;}
+  .brandbar span{font-size:22px;font-weight:600;letter-spacing:.05em;}
+  textarea{width:100%;font:inherit;font-size:16px;padding:14px 16px;border:1.5px solid var(--line);border-radius:14px;color:var(--ink);background:#fff;resize:vertical;}
+  input[type=email]{width:100%;font:inherit;font-size:16px;padding:14px 16px;border:1.5px solid var(--line);border-radius:14px;}
+  input[type=text],input[type=url]{font-size:16px;padding:14px 16px;border-radius:14px;}
+  textarea:focus,input[type=email]:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 4px rgba(45,106,79,.12);}
+  .f{margin:0 0 18px;} .hint{font-weight:400;color:var(--muted);font-size:13px;}
+  .ep{border:1px solid var(--line);border-radius:14px;padding:14px;margin:0 0 12px;background:#fff;}
+  .ep input,.ep textarea{margin:0 0 8px;} .hp{position:absolute;left:-9999px;}
+  .ghost{background:none;color:var(--green);border:1.5px solid var(--green);padding:9px 18px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="brandbar" href="https://podmotto.com/"><img src="og-icon.png" alt="" width="44" height="44"><span>Podmotto</span></a>
+  <h1>Become a Guest Curator</h1>
+  <p class="sub">Each week, one guest picks a few episodes they love and introduces them to listeners around the world. Creators are very welcome. Please include recommended episodes from your own show too.</p>
+  <div class="card" style="margin-top:0"><b>Please note</b><ul class="steps" style="margin:10px 0 0;padding-left:20px"><li>We can't promise to publish everything you send. We choose, and may ask you to edit or shorten.</li><li>We will contact you before anything is published.</li><li>Episode audio plays directly from its source. We never redistribute it.</li></ul></div>
+
+  <form id="f" class="card" onsubmit="return send(event)">
+    <h2 style="font-size:17px;margin:0 0 16px">About you</h2>
+    <div class="f"><label for="name">Name (as shown)</label><input id="name" type="text" maxlength="120" required></div>
+    <div class="f"><label for="role">Title</label><input id="role" type="text" maxlength="200" placeholder="e.g. Podcaster / Bookseller / Researcher"></div>
+    <div class="f"><label for="profile">Profile</label><textarea id="profile" rows="3" maxlength="1500" placeholder="Two or three sentences about you."></textarea></div>
+    <div class="f"><label for="url">URL</label><input id="url" type="text" maxlength="500" placeholder="Your show, website or social account" autocapitalize="off"></div>
+
+    <h2 style="font-size:17px;margin:28px 0 16px">Your selection</h2>
+    <div class="f"><label for="theme">Theme</label><input id="theme" type="text" maxlength="200" placeholder="e.g. Bookshops around the world"></div>
+    <div class="f"><label for="comment">A short comment</label><textarea id="comment" rows="3" maxlength="2000" placeholder="Why did you choose this theme?"></textarea></div>
+
+    <h2 style="font-size:17px;margin:28px 0 6px">Episodes</h2>
+    <p class="hint" style="margin:0 0 12px">One to five recommendations. A link from Apple Podcasts, a Podmotto share link, or anything else works.</p>
+    <div id="eps"></div>
+    <button type="button" class="ghost" id="add" style="margin-top:0">+ Add an episode</button>
+
+    <div class="f" style="margin-top:28px"><label for="email">E-mail <span class="hint">(for our reply; never shown publicly)</span></label><input id="email" type="email" maxlength="200" autocomplete="email"></div>
+    <input class="hp" id="website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true">
+    <button id="go" type="submit">Send</button>
+  </form>
+  <div id="result" class="result"></div>
+  <div class="foot">Podmotto · Guest Curator · <a href="ja/curator.html" hreflang="ja">日本語</a></div>
+</div>
+<script>
+  const ENDPOINT = "https://plwdwolhqrezoackpeuo.supabase.co/functions/v1/curator-submit";
+  const LANG = "en", SENDING = "Sending…", SEND = "Send", DONE = "<span class=\"ok\">Thank you. We've received it.</span> We'll read it and get back to you.";
+  const ERRORS = {"name_required": "Please enter your name.", "episodes_required": "Please add at least one episode.", "bad_email": "Please check the e-mail address.", "server": "Something went wrong. Please try again later."};
+  const PH = { title: "Episode name", url: "Link", note: "Why you recommend it (optional)" };
+  const eps = document.getElementById("eps"), result = document.getElementById("result"), btn = document.getElementById("go");
+  function addEp(){
+    if (eps.children.length >= 5) return;
+    const d = document.createElement("div"); d.className = "ep";
+    d.innerHTML = '<input type="text" maxlength="200" placeholder="' + PH.title + '"><input type="text" maxlength="500" placeholder="' + PH.url + '" autocapitalize="off"><textarea rows="2" maxlength="600" placeholder="' + PH.note + '"></textarea>';
+    eps.appendChild(d);
+    document.getElementById("add").style.display = eps.children.length >= 5 ? "none" : "";
+  }
+  document.getElementById("add").onclick = addEp; addEp();
+  const v = (id) => document.getElementById(id).value.trim();
+  async function send(e){
+    e.preventDefault();
+    const episodes = [...eps.children].map((d) => { const x = d.querySelectorAll("input,textarea"); return { title: x[0].value.trim(), url: x[1].value.trim(), note: x[2].value.trim() }; }).filter((x) => x.title || x.url);
+    btn.disabled = true; btn.textContent = SENDING; result.style.display = "none";
+    try {
+      const res = await fetch(ENDPOINT, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: v("name"), title: v("role"), profile: v("profile"), url: v("url"), theme: v("theme"), comment: v("comment"), episodes, email: v("email"), website: v("website"), lang: LANG }) });
+      const data = await res.json();
+      result.style.display = "block";
+      if (data.ok) { document.getElementById("f").style.display = "none"; result.innerHTML = DONE; }
+      else result.innerHTML = '<span class="err">' + (ERRORS[data.error] || ERRORS.server) + '</span>';
+    } catch (_) { result.style.display = "block"; result.innerHTML = '<span class="err">' + ERRORS.server + '</span>'; }
+    finally { btn.disabled = false; btn.textContent = SEND; }
+    return false;
+  }
+</script>
+</body>
+</html>
