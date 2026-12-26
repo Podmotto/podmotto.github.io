@@ -194,3 +194,30 @@ a:focus-visible,summary:focus-visible,button:focus-visible{outline:2px solid var
   }
   .phones img:nth-child(2),.phones.duo img:nth-child(2){margin-top:0;}
 }
+
+/* ---- Hero: five episode screens in a fan (three on narrow screens) ---- */
+.fan{display:flex; justify-content:center; align-items:center; padding:24px 0 40px;}
+.fan img{display:block; flex:0 0 auto; width:25%; max-width:250px; height:auto; border-radius:30px;
+    border:1px solid var(--line); box-shadow:0 18px 44px rgba(0,0,0,.18); position:relative;}
+.fan img+img{margin-left:-5.5%;}
+.fan img:nth-child(1){transform:translateY(34px) rotate(-7deg); z-index:1;}
+.fan img:nth-child(2){transform:translateY(10px) rotate(-3.5deg); z-index:2;}
+.fan img:nth-child(3){z-index:3;}
+.fan img:nth-child(4){transform:translateY(10px) rotate(3.5deg); z-index:2;}
+.fan img:nth-child(5){transform:translateY(34px) rotate(7deg); z-index:1;}
+@media(max-width:820px){
+  .hero{overflow:hidden;}
+  .fan{padding:14px 0 26px;}
+  .fan img{width:50%; border-radius:24px;}
+  .fan img+img{margin-left:-14%;}
+  .fan img:nth-child(1),.fan img:nth-child(5){display:none;}
+  .fan img:nth-child(2){margin-left:0;}
+}
+/* ---- Creators: one screen cycling through three languages ---- */
+.langs{position:relative;}
+.langs img:nth-child(n+2){position:absolute; inset:0; opacity:0; box-shadow:none;}
+.langs img:nth-child(2){animation:lang2 9s infinite;}
+.langs img:nth-child(3){animation:lang3 9s infinite;}
+@keyframes lang2{0%,28%{opacity:0;} 33.3%,68%{opacity:1;} 68.1%,100%{opacity:0;}}
+@keyframes lang3{0%,61.4%{opacity:0;} 66.7%,94.7%{opacity:1;} 100%{opacity:0;}}
+@media(prefers-reduced-motion:reduce){.langs img{animation:none !important;}}

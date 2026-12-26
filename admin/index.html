@@ -1361,7 +1361,7 @@ const SITE = "https://podmotto.com";
 const NOTE_URL = "https://note.com/podmotto";
 const SUBSTACK_URL = "https://podmotto.substack.com/";
 const APP_URL = "https://apps.apple.com/app/id6792033895";
-const APP_URL_JA = "https://apps.apple.com/jp/app/podmotto/id6792033895";
+const APP_URL_JA = "https://apps.apple.com/app/id6792033895";
 // Short, link-preview friendly URL (Cloudflare Worker e.podmotto.com -> Supabase function "e"); people are sent on to SITE/e/?code.
 const epUrl = (e) => (e && e.code ? `https://e.podmotto.com/${e.code}` : "");
 const parseYmd = (s) => new Date(s + "T00:00:00");
