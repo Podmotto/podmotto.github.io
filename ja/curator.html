@@ -98,8 +98,8 @@
 <script>
   const ENDPOINT = "https://plwdwolhqrezoackpeuo.supabase.co/functions/v1/curator-submit";
   const BADIMG = "画像を読み込めませんでした。別の画像でお試しください。", LANG = "ja", SENDING = "送信中…", SEND = "送る", DONE = "<span class=\"ok\">ありがとうございます。受け取りました。</span> 掲載時にはこちらからご連絡させていただきます。";
-  const ERRORS = {"bad_photo": BADIMG, "name_required": "お名前を入れてください。", "episodes_required": "エピソードを、1 本以上、入れてください。", "bad_email": "メールアドレスの形式を、ご確認ください。", "server": "うまくいきませんでした。時間をおいて、もう一度お試しください。"};
-  const PH = { show: "番組名", title: "エピソード名・番号", note: "おすすめの理由(任意)" };
+  const ERRORS = {"bad_photo": BADIMG, "name_required": "お名前を入れてください。", "episodes_required": "エピソードを、1 本以上、入れてください。", "show_required": "番組名は必須です。番組名が空のエピソードがあります。", "bad_email": "メールアドレスの形式を、ご確認ください。", "server": "うまくいきませんでした。時間をおいて、もう一度お試しください。"};
+  const PH = { show: "番組名(必須)", title: "エピソード名・番号", note: "おすすめの理由(任意)" };
   let photoData = "";
   // Shrink the picked image to at most 640 px and re-encode as JPEG, so the upload stays small.
   document.getElementById("photo").addEventListener("change", (ev) => {
@@ -128,7 +128,8 @@
   const v = (id) => document.getElementById(id).value.trim();
   async function send(e){
     e.preventDefault();
-    const episodes = [...eps.children].map((d) => { const x = d.querySelectorAll("input,textarea"); return { show: x[0].value.trim(), title: x[1].value.trim(), note: x[2].value.trim() }; }).filter((x) => x.show || x.title);
+    const episodes = [...eps.children].map((d) => { const x = d.querySelectorAll("input,textarea"); return { show: x[0].value.trim(), title: x[1].value.trim(), note: x[2].value.trim() }; }).filter((x) => x.show || x.title || x.note);
+    if (episodes.some((x) => !x.show)) { result.style.display = "block"; result.innerHTML = '<span class="err">' + ERRORS.show_required + '</span>'; return; }
     btn.disabled = true; btn.textContent = SENDING; result.style.display = "none";
     try {
       const res = await fetch(ENDPOINT, { method: "POST", headers: { "Content-Type": "application/json" },

@@ -98,8 +98,8 @@
 <script>
   const ENDPOINT = "https://plwdwolhqrezoackpeuo.supabase.co/functions/v1/curator-submit";
   const BADIMG = "We couldn't read that image. Please try another.", LANG = "en", SENDING = "Sending…", SEND = "Send", DONE = "<span class=\"ok\">Thank you. We've received it.</span> We'll contact you when it is published.";
-  const ERRORS = {"bad_photo": BADIMG, "name_required": "Please enter your name.", "episodes_required": "Please add at least one episode.", "bad_email": "Please check the e-mail address.", "server": "Something went wrong. Please try again later."};
-  const PH = { show: "Show name", title: "Episode name or number", note: "Why you recommend it (optional)" };
+  const ERRORS = {"bad_photo": BADIMG, "name_required": "Please enter your name.", "episodes_required": "Please add at least one episode.", "show_required": "The show name is required. An episode has no show name.", "bad_email": "Please check the e-mail address.", "server": "Something went wrong. Please try again later."};
+  const PH = { show: "Show name (required)", title: "Episode name or number", note: "Why you recommend it (optional)" };
   let photoData = "";
   // Shrink the picked image to at most 640 px and re-encode as JPEG, so the upload stays small.
   document.getElementById("photo").addEventListener("change", (ev) => {
@@ -128,7 +128,8 @@
   const v = (id) => document.getElementById(id).value.trim();
   async function send(e){
     e.preventDefault();
-    const episodes = [...eps.children].map((d) => { const x = d.querySelectorAll("input,textarea"); return { show: x[0].value.trim(), title: x[1].value.trim(), note: x[2].value.trim() }; }).filter((x) => x.show || x.title);
+    const episodes = [...eps.children].map((d) => { const x = d.querySelectorAll("input,textarea"); return { show: x[0].value.trim(), title: x[1].value.trim(), note: x[2].value.trim() }; }).filter((x) => x.show || x.title || x.note);
+    if (episodes.some((x) => !x.show)) { result.style.display = "block"; result.innerHTML = '<span class="err">' + ERRORS.show_required + '</span>'; return; }
     btn.disabled = true; btn.textContent = SENDING; result.style.display = "none";
     try {
       const res = await fetch(ENDPOINT, { method: "POST", headers: { "Content-Type": "application/json" },
