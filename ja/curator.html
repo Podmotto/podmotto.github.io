@@ -84,7 +84,7 @@
     <div class="f"><label for="comment">コメント</label><textarea id="comment" rows="3" maxlength="2000" placeholder="このテーマを選んだ理由を教えてください"></textarea></div>
 
     <h2 style="font-size:17px;margin:28px 0 6px">エピソード</h2>
-    <p class="hint" style="margin:0 0 12px">おすすめのエピソードを 3〜5 個程度、教えてください。番組名とエピソード名(または番号)があれば、こちらで調べます。</p>
+    <p class="hint" style="margin:0 0 12px">おすすめのエピソードを 3〜6 個程度、教えてください。エピソード名はおおまかでも構いません。</p>
     <div id="eps"></div>
     <button type="button" class="ghost" id="add" style="margin-top:0">+ エピソードを追加</button>
 
@@ -118,11 +118,11 @@
   });
   const eps = document.getElementById("eps"), result = document.getElementById("result"), btn = document.getElementById("go");
   function addEp(){
-    if (eps.children.length >= 5) return;
+    if (eps.children.length >= 6) return;
     const d = document.createElement("div"); d.className = "ep";
     d.innerHTML = '<input type="text" maxlength="200" placeholder="' + PH.show + '"><input type="text" maxlength="200" placeholder="' + PH.title + '"><textarea rows="2" maxlength="600" placeholder="' + PH.note + '"></textarea>';
     eps.appendChild(d);
-    document.getElementById("add").style.display = eps.children.length >= 5 ? "none" : "";
+    document.getElementById("add").style.display = eps.children.length >= 6 ? "none" : "";
   }
   document.getElementById("add").onclick = addEp; addEp();
   const v = (id) => document.getElementById(id).value.trim();

@@ -84,7 +84,7 @@
     <div class="f"><label for="comment">Comment</label><textarea id="comment" rows="3" maxlength="2000" placeholder="Please tell us why you chose this theme."></textarea></div>
 
     <h2 style="font-size:17px;margin:28px 0 6px">Episodes</h2>
-    <p class="hint" style="margin:0 0 12px">Please tell us about three to five episodes you recommend. The show name and the episode name (or number) are enough; we will look them up.</p>
+    <p class="hint" style="margin:0 0 12px">Please tell us about three to six episodes you recommend. The episode name can be approximate.</p>
     <div id="eps"></div>
     <button type="button" class="ghost" id="add" style="margin-top:0">+ Add an episode</button>
 
@@ -118,11 +118,11 @@
   });
   const eps = document.getElementById("eps"), result = document.getElementById("result"), btn = document.getElementById("go");
   function addEp(){
-    if (eps.children.length >= 5) return;
+    if (eps.children.length >= 6) return;
     const d = document.createElement("div"); d.className = "ep";
     d.innerHTML = '<input type="text" maxlength="200" placeholder="' + PH.show + '"><input type="text" maxlength="200" placeholder="' + PH.title + '"><textarea rows="2" maxlength="600" placeholder="' + PH.note + '"></textarea>';
     eps.appendChild(d);
-    document.getElementById("add").style.display = eps.children.length >= 5 ? "none" : "";
+    document.getElementById("add").style.display = eps.children.length >= 6 ? "none" : "";
   }
   document.getElementById("add").onclick = addEp; addEp();
   const v = (id) => document.getElementById(id).value.trim();
