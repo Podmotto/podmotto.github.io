@@ -64,6 +64,7 @@
       <button data-tab="weekly">週刊(note / Substack / SNS)</button>
       <button data-tab="metrics">実績・収支</button>
       <button data-tab="curator">Guest Curator</button>
+      <button data-tab="activity">ユーザーの動き</button>
       <button data-tab="settings">設定</button>
     </div>
 
@@ -187,6 +188,28 @@
         <p class="hint" style="margin:6px 0 0">データベースの実績から、概算で、出しています。テスト用のアカウント(管理者と、下の一覧で「テスト」にしたもの)は、除いています。売上は、ストアの手数料と税を引いた、目安です。正確な売上は、App Store Connect の「売上とトレンド」で確認してください。<span id="mxStamp"></span></p>
       </div>
       <div id="mxBody"></div>
+    </div>
+
+    <!-- User activity -->
+    <div id="tab-activity" hidden>
+      <div class="card">
+        <div class="row">
+          <h2 style="flex:1;margin:0">ユーザーの動き</h2>
+          <span class="fit">
+            <select id="acHours">
+              <option value="24">直近 24 時間</option>
+              <option value="72" selected>直近 3 日</option>
+              <option value="168">直近 7 日</option>
+              <option value="720">直近 30 日</option>
+            </select>
+            <label style="margin-left:8px"><input type="checkbox" id="acTest"> テスト・管理者も含める</label>
+            <button id="acReload" style="margin-left:8px">更新</button>
+          </span>
+        </div>
+        <p class="hint" style="margin:6px 0 0">登録された番組、いいね、スマートテーマ、メモ(本文は出しません)、新しいアカウントを、新しい順に出します。ユーザーは、短い ID と種類(Apple / 匿名)だけです。メールアドレスは出しません。ID をクリックすると、その人だけに絞れます。</p>
+        <div id="acSummary" style="margin-top:10px"></div>
+      </div>
+      <div id="acBody"></div>
     </div>
 
     <!-- Settings -->
@@ -323,9 +346,10 @@ $("logout").onclick = async () => { await db.auth.signOut(); showLogin(); };
 
 document.querySelectorAll(".tabs button").forEach((b) => (b.onclick = () => {
   document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
-  for (const t of ["curiosity", "comments", "weekly", "metrics", "curator", "settings"]) $("tab-" + t).hidden = b.dataset.tab !== t;
+  for (const t of ["curiosity", "comments", "weekly", "metrics", "curator", "activity", "settings"]) $("tab-" + t).hidden = b.dataset.tab !== t;
   if (b.dataset.tab === "comments") loadComments();
   if (b.dataset.tab === "metrics") loadMetrics();
+  if (b.dataset.tab === "activity") loadActivity();
   if (b.dataset.tab === "settings") { loadGenres(); loadHidden(); }
 }));
 
@@ -1744,6 +1768,63 @@ function simulate(N, P) {
   const H = hSub + hFree;
   const costSelf = H * P.selfPerHour + Math.ceil(H / P.serverHours) * P.serverCost + P.fixed;
   return { rev, capProfit: rev - costCap, allProfit: rev - costAll, selfProfit: rev - costSelf };
+}
+
+
+// ── User activity: shows added, hearts, themes, notes, new accounts (admin_user_activity) ──
+const AC_KINDS = {
+  show: "番組を登録", favorite: "いいね", theme: "テーマを保存", note: "メモを書いた", new_user: "新しいアカウント",
+};
+const AC_USER = { anon: "匿名", apple: "Apple", google: "Google", email: "メール", user: "ユーザー" };
+let acData = null, acKind = "all", acUser = null;
+
+async function loadActivity() {
+  $("acBody").replaceChildren(h("p", { class: "hint" }, "読み込み中…"));
+  const { data, error } = await db.rpc("admin_user_activity", {
+    p_hours: Number($("acHours").value), p_include_test: $("acTest").checked });
+  if (error) return $("acBody").replaceChildren(h("p", { class: "hint" }, "取得できませんでした: " + error.message));
+  acData = data; acKind = "all"; acUser = null;
+  renderActivity();
+}
+$("acReload").onclick = loadActivity;
+$("acHours").onchange = loadActivity;
+$("acTest").onchange = loadActivity;
+
+function renderActivity() {
+  if (!acData) return;
+  const sm = acData.summary || {}, evs = sm.events || {};
+  const chip = (key, label, n) => h("button", {
+    class: acKind === key ? "on" : "", style: "margin:0 6px 6px 0",
+    onclick: () => { acKind = key; renderActivity(); } }, `${label} ${n}`);
+  const total = Object.values(evs).reduce((a, b) => a + b, 0);
+  const sum = $("acSummary"); sum.replaceChildren(
+    h("div", {}, chip("all", "すべて", total), ...Object.keys(AC_KINDS).map((k) => chip(k, AC_KINDS[k], evs[k] || 0))),
+    h("p", { class: "hint", style: "margin:4px 0 0" },
+      `動いた人 ${sm.users ?? 0} 人 / 再生した人 ${sm.listeners ?? 0} 人 / スキップ ${sm.skips ?? 0} 回(一覧には出しません)`
+      + ` · ${new Date(acData.generated_at).toLocaleString("ja-JP")} 時点`
+      + ((acData.events || []).length >= 500 ? " · 新しい 500 件まで" : "")));
+  if (acUser) sum.append(h("p", { style: "margin:4px 0 0" }, `絞り込み中: ${acUser} `,
+    h("button", { onclick: () => { acUser = null; renderActivity(); } }, "解除")));
+
+  const rows = (acData.events || []).filter((e) => (acKind === "all" || e.ev === acKind) && (!acUser || e.user === acUser));
+  const body = $("acBody"); body.replaceChildren();
+  if (!rows.length) return body.append(h("div", { class: "card" }, h("p", { class: "hint", style: "margin:0" }, "この期間の動きはありません。")));
+  const fmt = (iso) => new Date(iso).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const tbl = h("table", { style: "width:100%;border-collapse:collapse;font-size:13px" },
+    h("tr", { style: "text-align:left;color:#777" }, ...["日時", "動き", "ユーザー", "内容"].map((t) => h("th", { style: "padding:6px 8px;font-weight:600" }, t))));
+  for (const e of rows) {
+    const what = e.ev === "new_user" ? "" : (e.title || "(題名なし)");
+    const sub = e.ev === "theme" ? (e.sub ? `キーワード: ${e.sub}` : "") : (e.sub || "");
+    const lang = e.lang ? ` [${e.lang}]` : "";
+    tbl.append(h("tr", { style: "border-top:1px solid #eee;vertical-align:top" },
+      h("td", { style: "padding:6px 8px;white-space:nowrap;color:#777" }, fmt(e.at)),
+      h("td", { style: "padding:6px 8px;white-space:nowrap" }, AC_KINDS[e.ev] || e.ev),
+      h("td", { style: "padding:6px 8px;white-space:nowrap" },
+        h("a", { href: "#", title: "この人だけ表示", onclick: (ev) => { ev.preventDefault(); acUser = e.user; renderActivity(); } }, e.user),
+        ` ${AC_USER[e.kind] || e.kind}`),
+      h("td", { style: "padding:6px 8px" }, what + lang, sub ? h("div", { class: "hint", style: "margin:0" }, sub) : "")));
+  }
+  body.append(h("div", { class: "card", style: "padding:6px 4px;overflow-x:auto" }, tbl));
 }
 
 let mxData = null, mxDiscover = null;
