@@ -1803,7 +1803,9 @@ async function loadApproved() {
   const { data, error } = await db.rpc("admin_creator_approvals");
   if (error) return $("acBody").replaceChildren(h("p", { class: "hint" }, "読み込めませんでした: " + error.message));
   const rows = data || [];
-  $("acSummary").replaceChildren(h("span", {}, `配信者公認の番組: ${rows.length} 件`));
+  $("acSummary").replaceChildren(kpiTiles([["配信者公認の番組", rows.length, DASH_COLORS[1]],
+    ["ライブラリ登録(合計)", rows.reduce((a, r) => a + (r.in_library || 0), 0), DASH_COLORS[0]],
+    ["表示中", rows.filter((r) => r.moderation_status === "visible").length, DASH_COLORS[2]]]));
   const METHOD = { owner_email: "メール確認", rss_token: "RSS 確認" };
   const table = h("table", { style: "width:100%;border-collapse:collapse;font-size:13px" },
     h("thead", {}, h("tr", {}, ...["承認日", "番組", "言語", "発行者", "ライブラリ登録", "承認の経路", "表示"].map(t => h("th", {}, t)))),
@@ -1849,6 +1851,20 @@ function renderActivity() {
   if (acUser) sum.append(h("p", { style: "margin:4px 0 0" }, `絞り込み中: ${acUser} `,
     h("button", { onclick: () => { acUser = null; $("acDetail").replaceChildren(); renderActivity(); } }, "解除")));
 
+  // 上部: 数字のタイル + 日ごとの動き(取得済みの新しい 500 件から集計)
+  const KCOL = { show: DASH_COLORS[0], favorite: DASH_COLORS[3], theme: DASH_COLORS[2], note: DASH_COLORS[4], new_user: DASH_COLORS[1] };
+  sum.append(kpiTiles([["動いた人", sm.users ?? 0, DASH_COLORS[0]], ["再生した人", sm.listeners ?? 0, DASH_COLORS[1]],
+    ["番組を登録", evs.show || 0, KCOL.show], ["いいね", evs.favorite || 0, KCOL.favorite], ["新しいアカウント", evs.new_user || 0, KCOL.new_user]]));
+  const perDay = {};
+  for (const e of acData.events || []) {
+    const k = new Date(e.at).toLocaleDateString("ja-JP", { month: "numeric", day: "numeric" });
+    (perDay[k] = perDay[k] || { show: 0, favorite: 0, other: 0 });
+    perDay[k][e.ev === "show" || e.ev === "favorite" ? e.ev : "other"]++;
+  }
+  const dayKeys = Object.keys(perDay).reverse();
+  if (dayKeys.length > 1) sum.append(h("div", { style: "margin-top:12px" },
+    dayColumns(dayKeys.map((k) => ({ label: k, parts: [perDay[k].show, perDay[k].favorite, perDay[k].other] })), ["番組を登録", "いいね", "その他"])));
+
   const rows = (acData.events || []).filter((e) => (acKind === "all" || e.ev === acKind) && (!acUser || e.user === acUser));
   const body = $("acBody"); body.replaceChildren();
   if (!rows.length) return body.append(h("div", { class: "card" }, h("p", { class: "hint", style: "margin:0" }, "この期間の動きはありません。")));
@@ -1869,6 +1885,43 @@ function renderActivity() {
   }
   body.append(h("div", { class: "card", style: "padding:6px 4px;overflow-x:auto" }, tbl));
 }
+
+// ── Dashboard helpers: KPI tiles, horizontal bars, daily columns (CSS only) ──
+const DASH_COLORS = ["#4f7cff", "#19b394", "#f5a524", "#e5604d", "#9a6bff", "#8a94a6"];
+function kpiTiles(items) {
+  return h("div", { style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin:10px 0 16px" },
+    ...items.map(([label, n, color]) => h("div", { style: `border:1px solid #e6e8ee;border-left:4px solid ${color || DASH_COLORS[0]};border-radius:8px;padding:8px 12px;background:#fff` },
+      h("div", { style: "font-size:24px;font-weight:700;line-height:1.2" }, String(n ?? 0)),
+      h("div", { class: "hint", style: "margin:0" }, label))));
+}
+// rows: [[label, value, sub?], ...] を横棒で。最大値を 100% にする。
+function barList(rows, color) {
+  const max = Math.max(1, ...rows.map((r) => Number(r[1]) || 0));
+  return h("div", {}, ...rows.map((r) => h("div", { style: "display:flex;align-items:center;gap:8px;margin:4px 0;font-size:13px" },
+    h("div", { style: "width:150px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap", title: String(r[0]) }, String(r[0])),
+    h("div", { style: "flex:1;background:#f0f2f6;border-radius:4px;height:14px;overflow:hidden" },
+      h("div", { style: `width:${Math.max(2, (Number(r[1]) || 0) / max * 100)}%;height:100%;background:${color || DASH_COLORS[0]};border-radius:4px` })),
+    h("div", { style: "width:110px;flex:none;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums" }, String(r[1]),
+      r[2] != null ? h("span", { class: "hint", style: "margin-left:4px" }, String(r[2])) : ""))));
+}
+// days: [{label, parts:[n1,n2..]}] を縦の積み上げ棒で。names は凡例。
+function dayColumns(days, names) {
+  const max = Math.max(1, ...days.map((d) => d.parts.reduce((a, b) => a + b, 0)));
+  const H = 90, step = Math.ceil(days.length / 10);
+  return h("div", {},
+    h("div", { style: "display:flex;gap:10px;font-size:12px;margin-bottom:6px" }, ...names.map((n, i) =>
+      h("span", {}, h("span", { style: `display:inline-block;width:10px;height:10px;border-radius:2px;background:${DASH_COLORS[i]};margin-right:4px` }), n))),
+    h("div", { style: "display:flex;align-items:flex-end;gap:3px;overflow-x:auto;padding-bottom:2px" }, ...days.map((d, i) => {
+      const tot = d.parts.reduce((a, b) => a + b, 0);
+      return h("div", { style: "flex:1 0 14px;min-width:14px;text-align:center", title: `${d.label}: ${d.parts.join(" / ")}` },
+        h("div", { style: "font-size:10px;color:#777;height:12px" }, tot ? String(tot) : ""),
+        h("div", { style: `height:${H}px;display:flex;flex-direction:column-reverse` }, ...d.parts.map((n, i) =>
+          h("div", { style: `height:${n / max * H}px;background:${DASH_COLORS[i]}` }))),
+        h("div", { style: "font-size:10px;color:#777;height:12px;white-space:nowrap" }, i % step === 0 ? d.label : ""));
+    })));
+}
+const dashCard = (title, note, ...kids) => h("div", { class: "card" }, h("h3", { style: "margin:0 0 4px" }, title),
+  note ? h("p", { class: "hint", style: "margin:0 0 8px" }, note) : "", ...kids);
 
 // ── Language trends (admin_language_trends) ──
 const LANG_JA = { ja: "日本語", en: "英語", fr: "フランス語", de: "ドイツ語", es: "スペイン語", zh: "中国語", ko: "韓国語", pt: "ポルトガル語",
@@ -1899,17 +1952,21 @@ function renderTrends(t) {
   $("acSummary").replaceChildren(h("p", { class: "hint", style: "margin:0" },
     `直近 ${days} 日 · ${new Date(t.generated_at).toLocaleString("ja-JP")} 時点`));
   const body = $("acBody"); body.replaceChildren(
-    trendTable("翻訳して聴く言語", "翻訳音声を作った言語です(人数は、その言語で作った人)。アプリの言語に近い値です。",
-      ["言語", "人数", "音声の量(区切り)"], (t.listen_langs || []).map((r) => [langName(r.lang), r.users, r.chunks])),
+    kpiTiles([["再生した人(合計)", (t.daily || []).reduce((a, r) => a + (r.listeners || 0), 0), DASH_COLORS[1]],
+      ["新規(匿名)", (t.daily || []).reduce((a, r) => a + (r.new_anon || 0), 0), DASH_COLORS[0]],
+      ["新規(Apple など)", (t.daily || []).reduce((a, r) => a + (r.new_signed || 0), 0), DASH_COLORS[4]]]),
+    dashCard("日ごとの新規と再生", "新規はアカウントの作成、再生はエピソードを再生した人数です(日本時間)。",
+      dayColumns((t.daily || []).map((r) => ({ label: String(r.day).slice(5).replace("-", "/"), parts: [r.new_anon || 0, r.new_signed || 0, r.listeners || 0] })),
+        ["新規(匿名)", "新規(Apple など)", "再生した人"])),
+    dashCard("翻訳して聴く言語", "翻訳音声を作った言語です(右の数字は人数)。アプリの言語に近い値です。",
+      barList((t.listen_langs || []).map((r) => [langName(r.lang), r.users, `${r.chunks}区切り`]), DASH_COLORS[1])),
+    dashCard("登録された番組の言語", "ライブラリに追加した人数です。",
+      barList((t.show_langs || []).filter((r) => r.add_users).map((r) => [langName(r.lang), r.add_users, `${r.adds}件`]), DASH_COLORS[0])),
+    dashCard("いいねされた番組の言語", "エピソードをお気に入りにした人数です。",
+      barList((t.show_langs || []).filter((r) => r.fav_users).map((r) => [langName(r.lang), r.fav_users, `${r.favs}件`]), DASH_COLORS[3])),
     trendTable("どの言語の番組を、どの言語で聴くか", "翻訳音声を作った組み合わせです(上位 15)。", 
       ["番組の言語", "→ 聴く言語", "人数", "音声の量"],
       (t.listen_pairs || []).map((r) => [langName(r.from_lang), langName(r.target_lang), r.users, r.chunks])),
-    trendTable("登録・いいねされた番組の言語", "番組の登録(ライブラリへの追加)と、エピソードのお気に入りです。",
-      ["番組の言語", "登録した人", "登録数", "いいねした人", "いいね数"],
-      (t.show_langs || []).map((r) => [langName(r.lang), r.add_users, r.adds, r.fav_users, r.favs])),
-    trendTable("日ごとの新規と再生", "新規は、アカウントの作成。再生は、エピソードを再生した人数です(日本時間)。",
-      ["日", "新規(匿名)", "新規(Apple など)", "再生した人"],
-      (t.daily || []).slice().reverse().map((r) => [r.day, r.new_anon, r.new_signed, r.listeners])),
     trendTable("国(配信者へのメッセージ)", "国が分かるのは、メッセージを送った人だけです。リスナーのアカウントには、国の情報がありません。",
       ["国", "メッセージ数"], ((t.messages || {}).countries || []).map((r) => [r.country, r.n])));
 }
