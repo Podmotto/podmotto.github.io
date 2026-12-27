@@ -207,8 +207,13 @@
           </span>
         </div>
         <p class="hint" style="margin:6px 0 0">登録された番組、いいね、スマートテーマ、メモ(本文は出しません)、新しいアカウントを、新しい順に出します。ユーザーは、短い ID と種類(Apple / 匿名)だけです。メールアドレスは出しません。ID をクリックすると、その人だけに絞れます。</p>
+        <div style="margin-top:10px">
+          <button id="acModeFeed" class="on">動き</button>
+          <button id="acModeTrends">言語の傾向</button>
+        </div>
         <div id="acSummary" style="margin-top:10px"></div>
       </div>
+      <div id="acDetail"></div>
       <div id="acBody"></div>
     </div>
 
@@ -1778,7 +1783,19 @@ const AC_KINDS = {
 const AC_USER = { anon: "匿名", apple: "Apple", google: "Google", email: "メール", user: "ユーザー" };
 let acData = null, acKind = "all", acUser = null;
 
+let acMode = "feed";
+function setAcMode(m) {
+  acMode = m;
+  $("acModeFeed").classList.toggle("on", m === "feed");
+  $("acModeTrends").classList.toggle("on", m === "trends");
+  loadActivity();
+}
+$("acModeFeed").onclick = () => setAcMode("feed");
+$("acModeTrends").onclick = () => setAcMode("trends");
+
 async function loadActivity() {
+  $("acDetail").replaceChildren();
+  if (acMode === "trends") return loadTrends();
   $("acBody").replaceChildren(h("p", { class: "hint" }, "読み込み中…"));
   const { data, error } = await db.rpc("admin_user_activity", {
     p_hours: Number($("acHours").value), p_include_test: $("acTest").checked });
@@ -1804,7 +1821,7 @@ function renderActivity() {
       + ` · ${new Date(acData.generated_at).toLocaleString("ja-JP")} 時点`
       + ((acData.events || []).length >= 500 ? " · 新しい 500 件まで" : "")));
   if (acUser) sum.append(h("p", { style: "margin:4px 0 0" }, `絞り込み中: ${acUser} `,
-    h("button", { onclick: () => { acUser = null; renderActivity(); } }, "解除")));
+    h("button", { onclick: () => { acUser = null; $("acDetail").replaceChildren(); renderActivity(); } }, "解除")));
 
   const rows = (acData.events || []).filter((e) => (acKind === "all" || e.ev === acKind) && (!acUser || e.user === acUser));
   const body = $("acBody"); body.replaceChildren();
@@ -1820,11 +1837,87 @@ function renderActivity() {
       h("td", { style: "padding:6px 8px;white-space:nowrap;color:#777" }, fmt(e.at)),
       h("td", { style: "padding:6px 8px;white-space:nowrap" }, AC_KINDS[e.ev] || e.ev),
       h("td", { style: "padding:6px 8px;white-space:nowrap" },
-        h("a", { href: "#", title: "この人だけ表示", onclick: (ev) => { ev.preventDefault(); acUser = e.user; renderActivity(); } }, e.user),
+        h("a", { href: "#", title: "この人の詳細と動き", onclick: (ev) => { ev.preventDefault(); acUser = e.user; renderActivity(); loadUserDetail(e.uid); } }, e.user),
         ` ${AC_USER[e.kind] || e.kind}`),
       h("td", { style: "padding:6px 8px" }, what + lang, sub ? h("div", { class: "hint", style: "margin:0" }, sub) : "")));
   }
   body.append(h("div", { class: "card", style: "padding:6px 4px;overflow-x:auto" }, tbl));
+}
+
+// ── Language trends (admin_language_trends) ──
+const LANG_JA = { ja: "日本語", en: "英語", fr: "フランス語", de: "ドイツ語", es: "スペイン語", zh: "中国語", ko: "韓国語", pt: "ポルトガル語",
+  it: "イタリア語", ru: "ロシア語", no: "ノルウェー語", sv: "スウェーデン語", da: "デンマーク語", nl: "オランダ語", th: "タイ語", "?": "不明" };
+const langName = (c) => (LANG_JA[c] ? `${LANG_JA[c]} (${c})` : c);
+
+async function loadTrends() {
+  $("acSummary").replaceChildren();
+  $("acBody").replaceChildren(h("p", { class: "hint" }, "読み込み中…"));
+  const { data, error } = await db.rpc("admin_language_trends", {
+    p_days: Math.min(Number($("acHours").value) / 24, 365) || 30, p_include_test: $("acTest").checked });
+  if (error) return $("acBody").replaceChildren(h("p", { class: "hint" }, "取得できませんでした: " + error.message));
+  renderTrends(data);
+}
+
+function trendTable(title, note, heads, rows) {
+  const tbl = h("table", { style: "width:100%;border-collapse:collapse;font-size:13px" },
+    h("tr", { style: "text-align:left;color:#777" }, ...heads.map((t) => h("th", { style: "padding:5px 8px;font-weight:600" }, t))));
+  for (const r of rows) tbl.append(h("tr", { style: "border-top:1px solid #eee" },
+    ...r.map((c) => h("td", { style: "padding:5px 8px" }, String(c)))));
+  if (!rows.length) tbl.append(h("tr", {}, h("td", { colspan: heads.length, style: "padding:8px;color:#777" }, "この期間のデータはありません")));
+  return h("div", { class: "card" }, h("h3", { style: "margin:0 0 4px" }, title),
+    note ? h("p", { class: "hint", style: "margin:0 0 8px" }, note) : "", h("div", { style: "overflow-x:auto" }, tbl));
+}
+
+function renderTrends(t) {
+  const days = Math.round(t.days);
+  $("acSummary").replaceChildren(h("p", { class: "hint", style: "margin:0" },
+    `直近 ${days} 日 · ${new Date(t.generated_at).toLocaleString("ja-JP")} 時点`));
+  const body = $("acBody"); body.replaceChildren(
+    trendTable("翻訳して聴く言語", "翻訳音声を作った言語です(人数は、その言語で作った人)。アプリの言語に近い値です。",
+      ["言語", "人数", "音声の量(区切り)"], (t.listen_langs || []).map((r) => [langName(r.lang), r.users, r.chunks])),
+    trendTable("どの言語の番組を、どの言語で聴くか", "翻訳音声を作った組み合わせです(上位 15)。", 
+      ["番組の言語", "→ 聴く言語", "人数", "音声の量"],
+      (t.listen_pairs || []).map((r) => [langName(r.from_lang), langName(r.target_lang), r.users, r.chunks])),
+    trendTable("登録・いいねされた番組の言語", "番組の登録(ライブラリへの追加)と、エピソードのお気に入りです。",
+      ["番組の言語", "登録した人", "登録数", "いいねした人", "いいね数"],
+      (t.show_langs || []).map((r) => [langName(r.lang), r.add_users, r.adds, r.fav_users, r.favs])),
+    trendTable("日ごとの新規と再生", "新規は、アカウントの作成。再生は、エピソードを再生した人数です(日本時間)。",
+      ["日", "新規(匿名)", "新規(Apple など)", "再生した人"],
+      (t.daily || []).slice().reverse().map((r) => [r.day, r.new_anon, r.new_signed, r.listeners])),
+    trendTable("国(配信者へのメッセージ)", "国が分かるのは、メッセージを送った人だけです。リスナーのアカウントには、国の情報がありません。",
+      ["国", "メッセージ数"], ((t.messages || {}).countries || []).map((r) => [r.country, r.n])));
+}
+
+// ── One listener: library, hearts, listening, themes (admin_user_detail) ──
+async function loadUserDetail(uid) {
+  const box = $("acDetail"); box.replaceChildren(h("div", { class: "card" }, h("p", { class: "hint", style: "margin:0" }, "この人の詳細を読み込み中…")));
+  const { data, error } = await db.rpc("admin_user_detail", { p_user: uid });
+  if (error || !data) return box.replaceChildren(h("div", { class: "card" }, h("p", { class: "hint", style: "margin:0" }, "取得できませんでした: " + (error ? error.message : "見つかりません"))));
+  const d = data, c = d.counts || {}, a = d.account || {};
+  const day = (iso) => (iso ? new Date(iso).toLocaleDateString("ja-JP") : "-");
+  const stat = (label, n) => h("span", { style: "display:inline-block;margin:0 14px 4px 0" }, h("b", {}, String(n ?? 0)), ` ${label}`);
+  const list = (title, items, render, note) => h("div", { style: "margin-top:12px" },
+    h("div", { style: "font-weight:600" }, title), note ? h("div", { class: "hint", style: "margin:0 0 4px" }, note) : "",
+    items.length ? h("ul", { style: "margin:4px 0 0;padding-left:18px;max-height:260px;overflow:auto" }, ...items.map(render))
+                 : h("div", { class: "hint", style: "margin:2px 0 0" }, "なし"));
+  const dur = (s) => (s == null ? "" : `${Math.floor(s / 60)}分`);
+  box.replaceChildren(h("div", { class: "card" },
+    h("div", { class: "row" }, h("h3", { style: "flex:1;margin:0" }, `この人の詳細: ${d.user} (${AC_USER[a.kind] || a.kind})`),
+      h("span", { class: "fit" }, h("button", { onclick: () => box.replaceChildren() }, "閉じる"))),
+    h("p", { class: "hint", style: "margin:4px 0 8px" }, `作成 ${day(a.created_at)} · 最終ログイン ${day(a.last_sign_in_at)}`),
+    h("div", {}, stat("ライブラリ", c.library), stat("いいね", c.favorites), stat("スキップ", c.skips), stat("聴いた", c.listened),
+      stat("メモ", c.notes), stat("テーマ", c.themes), stat("メッセージ", c.messages)),
+    h("p", { style: "margin:4px 0 0" }, "ライブラリの言語: ", (d.library_langs || []).map((r) => `${langName(r.lang)} ${r.n}`).join(" / ") || "なし"),
+    h("p", { style: "margin:4px 0 0" }, "翻訳して聴く言語: ", (d.tts_langs || []).map((r) => `${langName(r.lang)} ${r.chunks}`).join(" / ") || "なし"),
+    list(`ライブラリの番組(${(d.library || []).length})`, d.library || [],
+      (r) => h("li", {}, `${r.title}${r.lang ? ` [${r.lang}]` : ""} `, h("span", { class: "hint" }, day(r.added_at)))),
+    list("最近のいいね(新しい 50 件)", d.favorites || [],
+      (r) => h("li", {}, r.title || "(題名なし)", r.show ? h("span", { class: "hint" }, ` — ${r.show}`) : "")),
+    list("最近聴いたエピソード(新しい 30 件)", d.listening || [],
+      (r) => h("li", {}, r.title || "(不明)", h("span", { class: "hint" }, `${r.show ? ` — ${r.show}` : ""}  ${dur(r.position)}/${dur(r.total)}`))),
+    list("スマートテーマ", d.themes || [],
+      (r) => h("li", {}, r.title, r.keyword ? h("span", { class: "hint" }, ` (${r.keyword})`) : ""))));
+  box.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 let mxData = null, mxDiscover = null;
