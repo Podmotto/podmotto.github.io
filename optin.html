@@ -62,16 +62,14 @@
 <div class="wrap">
   <a class="brandbar" href="https://podmotto.com/"><img src="og-icon.png" alt="" width="44" height="44"><span>Podmotto</span></a>
   <h1>Take your show to the world</h1>
-  <p class="sub">Podmotto brings podcasts from around the world to listeners in their own language. Only what you agree to below is enabled.</p>
+  <p class="sub">Podmotto brings podcasts from around the world to listeners in their own language. We would like to discuss something with you, so that listeners around the world can enjoy your podcast on Podmotto.</p>
 
   <div class="card" style="margin-top:0">
-    <b>What you agree to</b>
-    <ul class="steps" style="margin:10px 0 0;padding-left:20px">
-      <li><b>Shared voice audio.</b> One AI-generated translated voice is shared by all listeners. That keeps the cost down, so anyone can listen for free.</li>
+    <ul class="steps" style="margin:0;padding-left:20px">
+      <li><b>Translated voice.</b> Please choose how the translated voice is handled, from the three options below.</li>
       <li><b>Listener messages (optional).</b> Messages from listeners, translated into your language.</li>
       <li>Your original audio plays directly from your hosting. We never redistribute it.</li>
-      <li>We do not publish transcripts or translated text. What we store is the generated translated voice.</li>
-      <li>Your agreement is per show. To stop or change it: <a href="mailto:podmotto@gmail.com">podmotto@gmail.com</a>.</li>
+      <li>We do not publish transcripts or translated text. If you allow sharing, what we store is the generated translated voice.</li>
     </ul>
   </div>
 
@@ -80,8 +78,14 @@
     <input id="rss" type="text" placeholder="e.g. Distillery Class" autocapitalize="off" autocorrect="off" spellcheck="false">
     <div id="suggest"></div>
     <div style="margin:16px 0 0;font-size:15px">
-      <label style="display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:0 0 10px"><input id="optShare" type="checkbox" style="margin-top:5px"><span><b>Share the translated voice</b></span></label>
-      <label style="display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:0"><input id="optFeedback" type="checkbox" style="margin-top:5px"><span><b>Send me listeners' messages</b></span></label>
+      <div style="font-weight:600;margin:0 0 10px">About the translated voice (choose one)</div>
+      <label style="display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:0 0 12px;cursor:pointer"><input id="optShare" name="voice" type="radio" style="margin-top:5px"><span><b>Allow shared translated voice</b><br><span style="color:var(--muted);font-size:14px">One AI-generated voice is shared by all listeners, so anyone can listen for free. <b>Your show reaches listeners all over the world, with no barrier.</b></span></span></label>
+      <label style="display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:0 0 12px;cursor:pointer"><input id="optIndividual" name="voice" type="radio" style="margin-top:5px"><span><b>AI read-aloud is fine (not shared)</b><br><span style="color:var(--muted);font-size:14px">AI voice is generated only for the listener who asks for it, and is not shared with others. <b>But because audio is generated for each listener separately, it costs listeners extra (using up their allowance, or paying for more), so fewer people will listen casually.</b></span></span></label>
+      <label style="display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:0 0 12px;cursor:pointer"><input id="optDecline" name="voice" type="radio" style="margin-top:5px"><span><b>Use on-device read-aloud only</b><br><span style="color:var(--muted);font-size:14px">Only the listener's own device voice is used. No data is shared. <b>But the voice sounds unnatural and can be hard to follow.</b></span></span></label>
+    </div>
+    <div style="margin:20px 0 0;padding-top:18px;border-top:1px solid var(--line);font-size:15px">
+      <div style="font-weight:600;margin:0 0 10px">Messages (optional)</div>
+      <label style="display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:0 0 12px;cursor:pointer"><input id="optFeedback" type="checkbox" style="margin-top:5px"><span><b>Send me listeners' messages</b><br><span style="color:var(--muted);font-size:14px">Messages from listeners, translated into your language.</span></span></label>
     </div>
     <button id="go" onclick="submitRequest()">Send verification email</button>
     <ol class="steps" style="margin-top:18px">
@@ -160,16 +164,19 @@
     const rss = (chosen && typed === chosen.title) ? chosen.rss_url : typed;
     result.style.display = "block";
     if (!rss) { result.innerHTML = '<span class="err">Please enter your show\'s name or a Podmotto link.</span>'; return; }
+    const decline = document.getElementById("optDecline").checked;
     const share = document.getElementById("optShare").checked;
+    const individual = document.getElementById("optIndividual").checked;
+    const voice = share ? "share" : individual ? "individual" : "device";
     const feedback = document.getElementById("optFeedback").checked;
-    if (!share && !feedback) { result.innerHTML = '<span class="err">Please choose at least one option.</span>'; return; }
+    if (!share && !decline && !individual) { result.innerHTML = '<span class="err">Please choose one option for the translated voice.</span>'; return; }
     btn.disabled = true;
     result.innerHTML = "Checking your feed…";
     try {
       const res = await fetch(ENDPOINT, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rss_url: rss, share, feedback, lang: "en" }),
+        body: JSON.stringify({ rss_url: rss, voice, share, feedback, decline, lang: "en" }),
       });
       const data = await res.json();
       if (data.error === "choose" && data.candidates) { showCandidates(data.candidates); return; }
